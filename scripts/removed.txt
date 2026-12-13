@@ -48,7 +48,7 @@ proxy/tun
 proxy/vmess
 proxy/wireguard
 testing/coverage
-transport/internet/browser_dialer
+transport/internet/browser_dialer/dialer.html
 transport/internet/finalmask/filter
 transport/internet/finalmask/header
 transport/internet/finalmask/mkcp
@@ -63,10 +63,15 @@ transport/internet/finalmask/xmc
 transport/internet/grpc
 transport/internet/headers/http
 transport/internet/httpupgrade
-transport/internet/hysteria
+transport/internet/hysteria/config.go
+transport/internet/hysteria/config.pb.go
+transport/internet/hysteria/config.proto
+transport/internet/hysteria/conn.go
+transport/internet/hysteria/dialer.go
+transport/internet/hysteria/hub.go
+transport/internet/hysteria/hysteria_test.go
 transport/internet/kcp
 transport/internet/masque
-transport/internet/splithttp
 transport/internet/tls/grpc.go
 transport/internet/websocket
 transport/internet/xdrive

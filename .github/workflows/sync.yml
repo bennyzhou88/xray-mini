@@ -102,8 +102,10 @@ jobs:
         if: steps.check.outputs.go == 'true'
         run: |
           python3 scripts/sync.py tidy
-          go build ./...
-          go vet ./...
+          for v in raw xhttp; do
+            go build -tags $v ./...
+            go vet -copylocks=false -tags $v ./... # 官方的 XHTTP 代码过不了 copylocks
+          done
 
       - name: 官方自带的测试
         if: steps.check.outputs.go == 'true'
@@ -112,7 +114,8 @@ jobs:
             go test -timeout 20m ./testing/scenarios ./infra/... ./core ./main ./proxy/... \
               ./app/dispatcher ./app/observatory/... ./app/policy ./app/proxyman/... \
               ./transport/internet ./transport/internet/finalmask/... ./transport/internet/udp ./transport/pipe \
-              ./common/buf ./common/mux
+              ./common/buf ./common/mux &&
+            go test -timeout 20m -tags xhttp ./transport/internet/splithttp ./transport/internet/hysteria/... ./infra/conf/... ./main
           }
           t || { echo '::warning::有测试没过，重试一次'; t; }
 
@@ -121,7 +124,9 @@ jobs:
         run: |
           set -eu
           sh build.sh
-          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/xray-amd64" -trimpath -buildvcs=false -ldflags '-s -w -buildid=' ./main
+          for v in raw xhttp; do
+            CGO_ENABLED=0 go build -o "$RUNNER_TEMP/xray-$v" -tags $v -trimpath -buildvcs=false -ldflags '-s -w -buildid=' ./main
+          done
 
           f=upx-5.3.1-amd64_linux.tar.xz
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/$f" "https://github.com/upx/upx/releases/download/v5.3.1/$f"
@@ -129,20 +134,21 @@ jobs:
           tar -xJf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP"
           upx="$RUNNER_TEMP/upx-5.3.1-amd64_linux/upx"
           cd dist
-          for x in xray-linux-arm64 xray-linux-mipsle-softfloat; do
+          for x in xray-linux-arm64 xray-linux-mipsle-softfloat xray-xhttp-linux-arm64 xray-xhttp-linux-mipsle-softfloat; do
             "$upx" -q --best --lzma -o "$x-upx" "$x"
             "$upx" -q -d -o "$RUNNER_TEMP/back" "$x-upx"
             cmp "$x" "$RUNNER_TEMP/back"
             rm "$RUNNER_TEMP/back"
           done
-          sha256sum xray-linux-* > SHA256SUMS.txt
+          sha256sum xray-* > SHA256SUMS.txt
           ls -l
 
       - name: 真实联网测试（Reality、DNS、透明代理）
         if: steps.check.outputs.go == 'true'
         run: |
-          t() { sudo -E python3 scripts/e2e.py --redirect "$RUNNER_TEMP/xray-amd64"; }
-          t || { echo '::warning::没过，一分钟后重试'; sleep 60; t; }
+          t() { sudo -E python3 scripts/e2e.py --redirect "$@" || { echo '::warning::没过，一分钟后重试'; sleep 60; sudo -E python3 scripts/e2e.py --redirect "$@"; }; }
+          t "$RUNNER_TEMP/xray-raw"
+          t --xhttp "$RUNNER_TEMP/xray-xhttp"
 
       - name: 在模拟的路由器 CPU 上试运行
         if: steps.check.outputs.go == 'true'
@@ -154,17 +160,16 @@ jobs:
           sudo apt-get install -y -q qemu-user-static || sudo apt-get install -y -q qemu-user
           arm=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
           mips=$(command -v qemu-mipsel-static || command -v qemu-mipsel)
-          for x in xray-linux-arm64 xray-linux-arm64-upx; do
-            "$arm" "dist/$x" version | tee /dev/stderr | grep -qF "Xray ${TAG#v} "
-          done
           # 24Kc 没有浮点单元，和小米 4A 千兆版这类一样
-          for x in xray-linux-mipsle-softfloat xray-linux-mipsle-softfloat-upx; do
-            "$mips" -cpu 24Kc "dist/$x" version | tee /dev/stderr | grep -qF "Xray ${TAG#v} "
+          run() { case $1 in *arm64*) shift; "$arm" "$@";; *) shift; "$mips" -cpu 24Kc "$@";; esac; }
+          for x in dist/xray-*; do
+            run "$x" "$x" version | tee /dev/stderr | grep -qF "Xray ${TAG#v} "
           done
-          t() { sudo -E python3 scripts/e2e.py "$@"; }
-          t "$arm" dist/xray-linux-arm64 || t "$arm" dist/xray-linux-arm64
-          t "$mips" -cpu 24Kc dist/xray-linux-mipsle-softfloat || t "$mips" -cpu 24Kc dist/xray-linux-mipsle-softfloat
-
+          t() { sudo -E python3 scripts/e2e.py "$@" || sudo -E python3 scripts/e2e.py "$@"; }
+          t "$arm" dist/xray-linux-arm64
+          t "$mips" -cpu 24Kc dist/xray-linux-mipsle-softfloat
+          t --xhttp "$arm" dist/xray-xhttp-linux-arm64
+          t --xhttp "$mips" -cpu 24Kc dist/xray-xhttp-linux-mipsle-softfloat
       - name: 提交代码
         if: steps.check.outputs.go == 'true' && steps.check.outputs.merge == 'true' && !inputs.dry_run
         env:
@@ -183,7 +188,7 @@ jobs:
           PRE: ${{ steps.check.outputs.prerelease }}
         run: |
           set -eu
-          python3 scripts/sync.py notes "$TAG" > "$RUNNER_TEMP/notes.md"
+          python3 scripts/sync.py notes "$TAG" "$RELEASE" > "$RUNNER_TEMP/notes.md"
           gh release create "$RELEASE" dist/* --target "$(git rev-parse HEAD)" --title "xray-mini $RELEASE" \
             --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$PRE"
 

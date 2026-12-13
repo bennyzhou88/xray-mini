@@ -165,6 +165,9 @@ func (c *InboundDetourConfig) Build() (*core.InboundHandlerConfig, error) {
 			errors.LogWarning(context.Background(), `REALITY: Listening on non-443 ports will increase the likelihood of your server's IP being blocked by the GFW`)
 		}
 	}
+	if err := checkVlessTransport(c.Protocol, receiverSettings.StreamSettings); err != nil {
+		return nil, err
+	}
 	if c.SniffingConfig != nil {
 		s, err := c.SniffingConfig.Build()
 		if err != nil {
@@ -292,6 +295,9 @@ func (c *OutboundDetourConfig) Build() (*core.OutboundHandlerConfig, error) {
 			return nil, errors.New("failed to build stream settings for outbound detour").Base(err)
 		}
 		senderSettings.StreamSettings = ss
+	}
+	if err := checkVlessTransport(c.Protocol, senderSettings.StreamSettings); err != nil {
+		return nil, err
 	}
 
 	if c.MuxSettings != nil {

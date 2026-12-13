@@ -1,8 +1,9 @@
 """Start a REALITY server and a Passwall-style client, both with the given binary, and push real traffic through.
 
-  e2e.py [--redirect] XRAY [ARGS...]
+  e2e.py [--xhttp] [--redirect] XRAY [ARGS...]
 
-XRAY may be an emulator followed by the binary. --redirect also tests transparent proxying with iptables (root).
+XRAY may be an emulator followed by the binary. --xhttp: test the XHTTP build instead of the raw one.
+--redirect also tests transparent proxying with iptables (root).
 """
 import json
 import os
@@ -17,7 +18,11 @@ import uuid
 
 args = sys.argv[1:]
 REDIRECT = '--redirect' in args
-X = [a for a in args if a != '--redirect']
+XHTTP = '--xhttp' in args
+X = [a for a in args if a not in ('--redirect', '--xhttp')]
+METHOD, OTHER = ('xhttp', 'raw') if XHTTP else ('raw', 'xhttp')
+FLOW = {} if XHTTP else {'flow': 'xtls-rprx-vision'}
+TRANSPORT = {'method': METHOD, **({'xhttpSettings': {'path': '/e2e', 'mode': 'auto'}} if XHTTP else {})}
 W = tempfile.mkdtemp(prefix='xray-e2e-')
 DNS = os.environ.get('E2E_DNS', '223.5.5.5')  # must answer on TCP 53 and at https://<ip>/dns-query
 SITE, SITE2, SNI = 'www.bing.com', 'www.cloudflare.com', 'www.apple.com'
@@ -42,8 +47,8 @@ server = {
     'log': {'loglevel': 'info'},
     'inbounds': [{
         'listen': '127.0.0.1', 'port': 24443, 'protocol': 'vless',
-        'settings': {'clients': [{'id': uid, 'flow': 'xtls-rprx-vision'}], 'decryption': 'none'},
-        'streamSettings': {'network': 'raw', 'security': 'reality', 'realitySettings': {
+        'settings': {'clients': [{'id': uid, **FLOW}], 'decryption': 'none'},
+        'streamSettings': {**TRANSPORT, 'security': 'reality', 'realitySettings': {
             'target': SNI + ':443', 'serverNames': [SNI], 'privateKey': priv, 'shortIds': [sid]}}}],
     # the mark keeps --redirect from catching the server's own connections
     'outbounds': [{'protocol': 'freedom', 'streamSettings': {'sockopt': {'mark': 255}}}]}
@@ -51,7 +56,7 @@ server = {
 
 def node(tag, fragment=False):
     stream = {
-        'sockopt': {'mark': 255, 'domainStrategy': 'UseIP'}, 'method': 'raw', 'security': 'reality',
+        'sockopt': {'mark': 255, 'domainStrategy': 'UseIP'}, **TRANSPORT, 'security': 'reality',
         'realitySettings': {'serverName': SNI, 'publicKey': pub, 'shortId': sid, 'spiderX': '/',
                             'fingerprint': 'chrome'}}
     if fragment:
@@ -59,7 +64,7 @@ def node(tag, fragment=False):
             'packets': 'tlshello', 'lengths': ['100-200'], 'delays': ['10-20'], 'maxSplit': '3-6'}}]}
     return {'tag': tag, 'protocol': 'vless', 'mux': {'enabled': False}, 'streamSettings': stream,
             'settings': {'address': '127.0.0.1', 'port': 24443, 'id': uid, 'encryption': 'none',
-                         'flow': 'xtls-rprx-vision', 'level': 0}}
+                         **FLOW, 'level': 0}}
 
 
 def redir(tag, port, net, way):
@@ -165,9 +170,9 @@ paths = {'server': save('server.json', server), 'client': save('client.json', cl
 for n, p in paths.items():
     code, out = run('run', '-test', '-c', p)
     check('config ' + n, code == 0, out[-600:] if code else '')
-for what, change in (('grpc', {'method': 'grpc'}), ('xhttp', {'method': 'xhttp'})):
+for what in ('grpc', OTHER):
     c = json.loads(json.dumps(client))
-    c['outbounds'][1]['streamSettings'].update(change)
+    c['outbounds'][1]['streamSettings']['method'] = what
     code, out = run('run', '-test', '-c', save('bad.json', c))
     check('rejects ' + what, code != 0 and 'not included in this minimal build' in out)
 c = json.loads(json.dumps(client))

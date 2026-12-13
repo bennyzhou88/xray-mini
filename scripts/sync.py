@@ -2,7 +2,7 @@
 
   sync.py merge v1.2.3   import that upstream release into branch `upstream` and merge it (no commit)
   sync.py tidy           drop what the slim build doesn't have, then `go mod tidy` (needs Go)
-  sync.py notes v1.2.3   print the release notes for the files in dist/
+  sync.py notes v1.2.3 v1.2.3-mini.1   print the release notes for the files in dist/
 """
 import json
 import os
@@ -13,9 +13,11 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UPSTREAM = 'https://github.com/XTLS/Xray-core'
+REPO = 'bennyzhou88/xray-mini'
 MODULE = 'github.com/xtls/xray-core/'
 # Always ours, whatever upstream does to them.
-OURS = ['README.md', '.gitignore', 'main/distro/all/all.go']
+OURS = ['README.md', '.gitignore', 'main/distro/all/all.go', 'transport/internet/browser_dialer/dialer.go',
+        'transport/internet/splithttp/browser_client.go']
 # Always upstream's on conflict; `go mod tidy` trims them afterwards.
 THEIRS = ['go.mod', 'go.sum']
 # The only proxy packages this build may contain.
@@ -113,30 +115,44 @@ def tidy():
         go('mod', 'edit', '-droptool', t['Path'])
     go('mod', 'tidy')
     extra = set()
-    for p in go('list', '-deps', './main').split():
-        if p.startswith(MODULE + 'proxy/'):
-            extra.add(p[len(MODULE + 'proxy/'):].split('/')[0])
+    for variant in ('raw', 'xhttp'):
+        for p in go('list', '-deps', '-tags', variant, './main').split():
+            if p.startswith(MODULE + 'proxy/'):
+                extra.add(p[len(MODULE + 'proxy/'):].split('/')[0])
     if extra - PROXIES:
         sys.exit('new protocols slipped into the build: ' + ', '.join(sorted(extra - PROXIES)))
     git('add', '-A')
 
 
-def notes(tag):
-    mb = lambda n: '%.1f MB' % (os.path.getsize(os.path.join(ROOT, 'dist', n)) / 1048576)
-    a, m = 'xray-linux-arm64', 'xray-linux-mipsle-softfloat'
-    print(f'''基于官方 [Xray-core {tag}]({UPSTREAM}/releases/tag/{tag}) 的非官方精简版，只留 VLESS + REALITY，以及 Passwall 需要的本地功能。本版由 GitHub Actions 自动合并、测试、编译。
+def notes(tag, release):
+    def cell(n):
+        return '[`%s`](https://github.com/%s/releases/download/%s/%s)，%.1f MB' % (
+            n, REPO, release, n, os.path.getsize(os.path.join(ROOT, 'dist', n)) / 1048576)
 
-| 路由器 | 普通版 | UPX 压缩版 |
+    def table(prefix):
+        a, m = prefix + '-linux-arm64', prefix + '-linux-mipsle-softfloat'
+        return f"""| 路由器 | 普通版 | UPX 压缩版 |
 | --- | --- | --- |
-| 64 位 ARM（`uname -m` 显示 `aarch64`） | `{a}`，{mb(a)} | `{a}-upx`，{mb(a + '-upx')} |
-| MT7621 等，如小米 4A 千兆版（`mipsel_24kc`） | `{m}`，{mb(m)} | `{m}-upx`，{mb(m + '-upx')} |
+| 64 位 ARM（`uname -m` 显示 `aarch64`） | {cell(a)} | {cell(a + '-upx')} |
+| MT7621 等，如小米 4A 千兆版（`mipsel_24kc`） | {cell(m)} | {cell(m + '-upx')} |"""
+
+    print(f'''基于官方 [Xray-core {tag}]({UPSTREAM}/releases/tag/{tag}) 的非官方精简版，只留 VLESS + REALITY，以及 Passwall 需要的本地功能。由 GitHub Actions 自动测试、编译。
+
+**先看节点的传输方式，再选文件。** 选错了 Passwall 会启动不了，日志里写着 `transport "..." is not included in this minimal build`。
+
+### 节点传输是 RAW（TCP）
+
+{table('xray')}
+
+### 节点传输是 XHTTP
+
+{table('xray-xhttp')}
 
 压缩版省闪存，但运行时多占内存、启动慢一些。闪存放得下就用普通版。
 
-安装步骤见 [README](https://github.com/bennyzhou88/xray-mini#装进-passwall)。`SHA256SUMS.txt` 可用来核对下载的文件是否完整。
+安装步骤见 [README](https://github.com/{REPO}#装进-passwall)。`SHA256SUMS.txt` 可用来核对下载的文件是否完整。
 
-自动测试在 GitHub 的 Linux 电脑和模拟器上进行，**没有在真实路由器上测试**，替换前请先备份原来的 `/usr/bin/xray`。''')
-
+自动测试在 GitHub 的 Linux 电脑和模拟器上进行，替换前请先备份原来的 `/usr/bin/xray`。''')
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8', newline='\n')

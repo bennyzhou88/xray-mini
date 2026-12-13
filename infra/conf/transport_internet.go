@@ -15,25 +15,51 @@ func (p TransportProtocol) Build() (string, error) {
 	switch strings.ToLower(string(p)) {
 	case "raw", "tcp":
 		return "tcp", nil
-	case "xhttp", "splithttp", "kcp", "mkcp", "grpc", "ws", "websocket", "httpupgrade", "h2", "h3", "http", "quic", "hysteria", "masque", "xdrive":
-		return "", errors.New(`transport "`, p, `" is not included in this minimal build, only "raw" (tcp) is`)
+	case "xhttp", "splithttp":
+		if withXHTTP {
+			return "splithttp", nil
+		}
+		return "", notIncluded(string(p))
+	case "kcp", "mkcp", "grpc", "ws", "websocket", "httpupgrade", "h2", "h3", "http", "quic", "hysteria", "masque", "xdrive":
+		return "", notIncluded(string(p))
 	default:
 		return "", errors.New("Config: unknown transport protocol: ", p)
 	}
 }
 
+func notIncluded(method string) error {
+	return errors.New(`transport "`, method, `" is not included in this minimal build, only "`, vlessMethod, `" is`)
+}
+
+// checkVlessTransport keeps VLESS to the one transport this build is made for.
+// Local inbounds and direct connections always use raw.
+func checkVlessTransport(protocol string, stream *internet.StreamConfig) error {
+	if !strings.EqualFold(protocol, "vless") {
+		return nil
+	}
+	if name := stream.GetEffectiveProtocol(); name != vlessProtocol {
+		if name == "tcp" {
+			name = "raw"
+		}
+		return notIncluded(name)
+	}
+	return nil
+}
+
 type StreamConfig struct {
-	Address         *Address           `json:"address"`
-	Port            uint16             `json:"port"`
-	Method          *TransportProtocol `json:"method"`
-	Network         *TransportProtocol `json:"network"`
-	Security        string             `json:"security"`
-	FinalMask       *FinalMask         `json:"finalmask"`
-	TLSSettings     *TLSConfig         `json:"tlsSettings"`
-	REALITYSettings *REALITYConfig     `json:"realitySettings"`
-	RAWSettings     *TCPConfig         `json:"rawSettings"`
-	TCPSettings     *TCPConfig         `json:"tcpSettings"`
-	SocketSettings  *SocketConfig      `json:"sockopt"`
+	Address           *Address           `json:"address"`
+	Port              uint16             `json:"port"`
+	Method            *TransportProtocol `json:"method"`
+	Network           *TransportProtocol `json:"network"`
+	Security          string             `json:"security"`
+	FinalMask         *FinalMask         `json:"finalmask"`
+	TLSSettings       *TLSConfig         `json:"tlsSettings"`
+	REALITYSettings   *REALITYConfig     `json:"realitySettings"`
+	RAWSettings       *TCPConfig         `json:"rawSettings"`
+	TCPSettings       *TCPConfig         `json:"tcpSettings"`
+	XHTTPSettings     *SplitHTTPConfig   `json:"xhttpSettings"`
+	SplitHTTPSettings *SplitHTTPConfig   `json:"splithttpSettings"`
+	SocketSettings    *SocketConfig      `json:"sockopt"`
 }
 
 // Build implements Buildable.
@@ -98,6 +124,19 @@ func (c *StreamConfig) Build() (*internet.StreamConfig, error) {
 		config.TransportSettings = append(config.TransportSettings, &internet.TransportConfig{
 			ProtocolName: "tcp",
 			Settings:     serial.ToTypedMessage(ts),
+		})
+	}
+	if c.XHTTPSettings != nil {
+		c.SplitHTTPSettings = c.XHTTPSettings
+	}
+	if withXHTTP && c.SplitHTTPSettings != nil {
+		hs, err := c.SplitHTTPSettings.Build()
+		if err != nil {
+			return nil, errors.New("Failed to build XHTTP config.").Base(err)
+		}
+		config.TransportSettings = append(config.TransportSettings, &internet.TransportConfig{
+			ProtocolName: "splithttp",
+			Settings:     serial.ToTypedMessage(hs),
 		})
 	}
 	if c.SocketSettings != nil {
