@@ -1,0 +1,222 @@
+name: 同步官方新版
+
+# 每天看一次官方有没有新版：有就合并、精简、测试、编译、发布。
+# 任何一步不通过都不会发布，会开一个 Issue 说明。
+on:
+  schedule:
+    - cron: '23 19 * * *' # 北京时间每天 3:23
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '官方版本号，例如 v26.11.9（留空 = 最新版）'
+        default: ''
+      dry_run:
+        description: '只试跑，不提交、不发布'
+        type: boolean
+        default: false
+      rebuild:
+        description: '这个版本发布过也重新发布一次'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  E2E_DNS: 8.8.8.8
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: 看官方有没有新版
+        id: check
+        env:
+          WANT: ${{ inputs.tag }}
+          DRY: ${{ inputs.dry_run }}
+          REBUILD: ${{ inputs.rebuild }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          current=$(cat UPSTREAM_VERSION)
+          tag=$WANT
+          if [ -z "$tag" ]; then
+            tag=$(gh api 'repos/XTLS/Xray-core/releases?per_page=30' --jq '.[] | select(.draft | not) | .tag_name' | sort -V | tail -n 1)
+          fi
+          [[ $tag =~ ^v[0-9]+(\.[0-9]+)+$ ]] || { echo "::error::看不懂的版本号 $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "官方：$tag，本仓库：$current"
+
+          go=true merge=true
+          if [ "$tag" = "$current" ]; then merge=false
+          elif [ "$(printf '%s\n' "$tag" "$current" | sort -V | tail -n 1)" = "$current" ] && [ "$DRY" != true ]; then
+            echo "比现在的还旧，不做"; go=false
+          fi
+          released=$(gh api --paginate 'repos/{owner}/{repo}/releases' --jq '.[].tag_name' | grep -F "$tag-mini." || true)
+          if [ -n "$released" ] && [ "$DRY" != true ] && [ "$REBUILD" != true ]; then
+            echo "已经发布过：$released"; go=false
+          fi
+          if [ "$EVENT" = schedule ] && [ "$go" = true ]; then
+            n=$(gh issue list --state open --limit 100 --json title --jq "[.[] | select(.title == \"自动同步失败：$tag\")] | length")
+            if [ "$n" != 0 ]; then echo "这一版上次没通过，Issue 还开着，先不重试"; go=false; fi
+          fi
+          last=$(echo "$released" | sed -n 's/.*-mini\.\([0-9]*\)$/\1/p' | sort -n | tail -n 1)
+          {
+            echo "go=$go"
+            echo "merge=$merge"
+            echo "release=$tag-mini.$(( ${last:-0} + 1 ))"
+            echo "prerelease=$(gh api "repos/XTLS/Xray-core/releases/tags/$tag" --jq .prerelease)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 合并官方源码
+        if: steps.check.outputs.go == 'true' && steps.check.outputs.merge == 'true'
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git branch -f upstream origin/upstream
+          python3 scripts/sync.py merge "$TAG" | tee "$RUNNER_TEMP/merge.txt"
+          exit "${PIPESTATUS[0]}"
+        shell: bash
+
+      - uses: actions/setup-go@v7
+        if: steps.check.outputs.go == 'true'
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: 精简并检查代码
+        if: steps.check.outputs.go == 'true'
+        run: |
+          python3 scripts/sync.py tidy
+          go build ./...
+          go vet ./...
+
+      - name: 官方自带的测试
+        if: steps.check.outputs.go == 'true'
+        run: |
+          t() {
+            go test -timeout 20m ./testing/scenarios ./infra/... ./core ./main ./proxy/... \
+              ./app/dispatcher ./app/observatory/... ./app/policy ./app/proxyman/... \
+              ./transport/internet ./transport/internet/finalmask/... ./transport/internet/udp ./transport/pipe \
+              ./common/buf ./common/mux
+          }
+          t || { echo '::warning::有测试没过，重试一次'; t; }
+
+      - name: 编译
+        if: steps.check.outputs.go == 'true'
+        run: |
+          set -eu
+          sh build.sh
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/xray-amd64" -trimpath -buildvcs=false -ldflags '-s -w -buildid=' ./main
+
+          f=upx-5.3.1-amd64_linux.tar.xz
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/$f" "https://github.com/upx/upx/releases/download/v5.3.1/$f"
+          echo "a559745c9de96101f77cab4a71c396556181b748fcade73e51cc5a6268dcecad  $RUNNER_TEMP/$f" | sha256sum -c
+          tar -xJf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP"
+          upx="$RUNNER_TEMP/upx-5.3.1-amd64_linux/upx"
+          cd dist
+          for x in xray-linux-arm64 xray-linux-mipsle-softfloat; do
+            "$upx" -q --best --lzma -o "$x-upx" "$x"
+            "$upx" -q -d -o "$RUNNER_TEMP/back" "$x-upx"
+            cmp "$x" "$RUNNER_TEMP/back"
+            rm "$RUNNER_TEMP/back"
+          done
+          sha256sum xray-linux-* > SHA256SUMS.txt
+          ls -l
+
+      - name: 真实联网测试（Reality、DNS、透明代理）
+        if: steps.check.outputs.go == 'true'
+        run: |
+          t() { sudo -E python3 scripts/e2e.py --redirect "$RUNNER_TEMP/xray-amd64"; }
+          t || { echo '::warning::没过，一分钟后重试'; sleep 60; t; }
+
+      - name: 在模拟的路由器 CPU 上试运行
+        if: steps.check.outputs.go == 'true'
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -eu
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-user-static || sudo apt-get install -y -q qemu-user
+          arm=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
+          mips=$(command -v qemu-mipsel-static || command -v qemu-mipsel)
+          for x in xray-linux-arm64 xray-linux-arm64-upx; do
+            "$arm" "dist/$x" version | tee /dev/stderr | grep -qF "Xray ${TAG#v} "
+          done
+          # 24Kc 没有浮点单元，和小米 4A 千兆版这类一样
+          for x in xray-linux-mipsle-softfloat xray-linux-mipsle-softfloat-upx; do
+            "$mips" -cpu 24Kc "dist/$x" version | tee /dev/stderr | grep -qF "Xray ${TAG#v} "
+          done
+          t() { sudo -E python3 scripts/e2e.py "$@"; }
+          t "$arm" dist/xray-linux-arm64 || t "$arm" dist/xray-linux-arm64
+          t "$mips" -cpu 24Kc dist/xray-linux-mipsle-softfloat || t "$mips" -cpu 24Kc dist/xray-linux-mipsle-softfloat
+
+      - name: 提交代码
+        if: steps.check.outputs.go == 'true' && steps.check.outputs.merge == 'true' && !inputs.dry_run
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -eu
+          git add -A
+          git commit -q -m "Merge XTLS/Xray-core $TAG"
+          git push --atomic origin HEAD:main upstream
+
+      - name: 发布
+        if: steps.check.outputs.go == 'true' && !inputs.dry_run
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+          RELEASE: ${{ steps.check.outputs.release }}
+          PRE: ${{ steps.check.outputs.prerelease }}
+        run: |
+          set -eu
+          python3 scripts/sync.py notes "$TAG" > "$RUNNER_TEMP/notes.md"
+          gh release create "$RELEASE" dist/* --target "$(git rev-parse HEAD)" --title "xray-mini $RELEASE" \
+            --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$PRE"
+
+      - name: 试跑结果
+        if: steps.check.outputs.go == 'true' && inputs.dry_run
+        run: |
+          git status --short | head -n 100
+          echo '只是试跑，没有提交，也没有发布。'
+
+      - name: 失败时开 Issue
+        if: failure() && !inputs.dry_run && steps.check.outputs.tag != ''
+        env:
+          TITLE: "自动同步失败：${{ steps.check.outputs.tag }}"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          {
+            echo "官方新版没能自动同步，**没有发布**，现有版本不受影响。"
+            echo
+            echo "出错记录：$RUN"
+            if grep -q CONFLICTS "$RUNNER_TEMP/merge.txt" 2>/dev/null; then
+              echo
+              echo "官方改到了这些我们也改过的文件，需要人工合并："
+              echo '```'
+              sed '1,/CONFLICTS/d' "$RUNNER_TEMP/merge.txt"
+              echo '```'
+            fi
+            echo
+            echo "这个 Issue 开着时，每天的检查不会再重试这一版。处理好后关掉它，或者在 Actions 页手动运行一次。"
+          } > "$RUNNER_TEMP/issue.md"
+          n=$(gh issue list --state open --limit 100 --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1)
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/issue.md"
+          fi
