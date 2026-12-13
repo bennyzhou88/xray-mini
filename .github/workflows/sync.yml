@@ -107,9 +107,11 @@ jobs:
 
       - name: 官方自带的测试
         if: steps.check.outputs.go == 'true'
+        env:
+          GOFLAGS: -tags=server # 官方测试会自己再编一份 Xray 当服务器，也要带上
         run: |
           t() {
-            go test -timeout 20m -tags server ./testing/scenarios ./infra/... ./core ./main ./proxy/... \
+            go test -timeout 20m ./testing/scenarios ./infra/... ./core ./main ./proxy/... \
               ./app/dispatcher ./app/observatory/... ./app/policy ./app/proxyman/... \
               ./transport/internet ./transport/internet/finalmask/... ./transport/internet/udp ./transport/pipe \
               ./transport/internet/splithttp ./common/buf ./common/mux
