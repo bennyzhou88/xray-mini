@@ -10,14 +10,12 @@
 
 ## 体积
 
-未压缩，`-s -w` 编译：
+| 平台 | 官方全功能 | 精简后 | 精简 + UPX |
+| --- | --- | --- | --- |
+| linux/arm64 | 28.7 MB | 15.9 MB | 4.0 MB |
+| linux/mipsle（softfloat） | 33.1 MB | 18.6 MB | 4.0 MB |
 
-| 平台 | 官方全功能 | 精简后 |
-| --- | --- | --- |
-| linux/arm64 | 28.7 MB | 15.9 MB |
-| linux/mipsle（softfloat） | 33.1 MB | 18.6 MB |
-
-两个精简后的文件用 xz 压缩都在 4 MB 左右，可以用来估计压缩后要占多少闪存。
+编好的文件在 [Releases](https://github.com/bennyzhou88/xray-mini/releases) 下载。文件名带 `-upx` 的是压缩版：省闪存，但运行时多占内存、启动慢一些。闪存放得下就用普通版。
 
 ## 留了什么，删了什么
 
@@ -109,14 +107,14 @@ sh build.sh
 
 小米 4A 千兆版只有 16 MB 闪存，替换前一定先看剩余空间。放不下时有两种办法：
 
-- 先在电脑上用 [UPX](https://upx.github.io/) 压缩：`upx --lzma --best dist/xray-linux-mipsle-softfloat`。代价是运行时会多占内存，启动也慢一些。
+- 用 [Releases](https://github.com/bennyzhou88/xray-mini/releases) 里带 `-upx` 的压缩版，约 4 MB，安装步骤相同，换个文件名即可。自己编译的可以用 [UPX](https://upx.github.io/) 压：`upx --best --lzma dist/xray-linux-mipsle-softfloat`。
 - 把程序放进 `/tmp`（内存），在 Passwall 的「组件更新」页把 Xray 的程序路径改成 `/tmp/xray`，再写一个开机脚本从 U 盘或局域网取文件。每次重启都要重新取。
 
 ## 测试情况
 
 - 在 Windows 上用精简版同时当服务器和客户端，客户端配置按 Passwall 的写法编写：REALITY + Vision、SOCKS / HTTP 入口、DNS、FakeDNS、负载均衡、分流规则均通过。
 - 官方自带的 VLESS / REALITY 端到端测试通过。
-- **还没有在真实路由器上运行过**。Linux 的透明代理（REDIRECT / TPROXY）代码没有改动，但没有实测；UPX 压缩后的文件也没有测过。
+- **还没有在真实路由器上运行过**。Linux 的透明代理（REDIRECT / TPROXY）代码没有改动，但没有实测；UPX 压缩版只确认了解压后与普通版完全一致，同样没有在路由器上运行过。
 
 `go test ./...` 里有几项需要 `resources/geosite.dat`、`resources/geoip.dat` 或访问外网，没有这些条件时会失败，官方原版也一样。
 
