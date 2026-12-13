@@ -4,11 +4,13 @@
 
 > **本仓库是公开的**，任何人都可以查看、下载、修改和分享，遵守 [MPL-2.0](LICENSE) 许可证即可。
 >
-> 这是非官方的精简版，与 Project X 没有关系。代码来自官方 [XTLS/Xray-core](https://github.com/XTLS/Xray-core) **v26.11.9**，用起来有问题请在本仓库反馈，不要去打扰官方。思路来自 [wangz-code/xray-core-min](https://github.com/wangz-code/xray-core-min)。
+> 这是非官方的精简版，与 Project X 没有关系。代码来自官方 [XTLS/Xray-core](https://github.com/XTLS/Xray-core)，自动跟进官方新版，用起来有问题请在本仓库反馈，不要去打扰官方。思路来自 [wangz-code/xray-core-min](https://github.com/wangz-code/xray-core-min)。
 
-*An unofficial, public, trimmed build of Xray-core v26.11.9 for OpenWrt/Passwall. VLESS + REALITY/TLS over raw TCP only. MPL-2.0.*
+*An unofficial, public, trimmed build of Xray-core for OpenWrt/Passwall, following upstream releases automatically. VLESS + REALITY/TLS over raw TCP only. MPL-2.0.*
 
 ## 体积
+
+以 v26.11.9 为例：
 
 | 平台 | 官方全功能 | 精简后 | 精简 + UPX |
 | --- | --- | --- | --- |
@@ -110,18 +112,39 @@ sh build.sh
 - 用 [Releases](https://github.com/bennyzhou88/xray-mini/releases) 里带 `-upx` 的压缩版，约 4 MB，安装步骤相同，换个文件名即可。自己编译的可以用 [UPX](https://upx.github.io/) 压：`upx --best --lzma dist/xray-linux-mipsle-softfloat`。
 - 把程序放进 `/tmp`（内存），在 Passwall 的「组件更新」页把 Xray 的程序路径改成 `/tmp/xray`，再写一个开机脚本从 U 盘或局域网取文件。每次重启都要重新取。
 
+## 自动跟进官方新版
+
+[GitHub Actions](.github/workflows/sync.yml) 每天北京时间凌晨 3 点多检查一次官方有没有新版。有的话自动合并源码、去掉不要的部分、测试、编译，全部通过才发布到 [Releases](https://github.com/bennyzhou88/xray-mini/releases)。版本号是「官方版本-mini.序号」，例如 `v26.11.9-mini.1`；官方标为预发布的，这里也标为预发布。
+
+有一步不通过就不发布，并自动开一个 Issue 写明原因，已发布的版本不受影响。最常见的原因是官方改到了我们也改过的文件，需要人工合并。
+
+想手动运行：**Actions → 同步官方新版 → Run workflow**。勾上「只试跑」就不会提交和发布。
+
+复制（Fork）这个仓库的话，要先在自己仓库的 Actions 页点一下启用。另外，仓库连续 60 天没有动静时，GitHub 会停掉定时任务，到 Actions 页重新启用即可。
+
+| 文件 | 作用 |
+| --- | --- |
+| `UPSTREAM_VERSION` | 现在对应的官方版本 |
+| `scripts/removed.txt` | 要从官方源码里去掉的文件清单 |
+| `scripts/sync.py` | 合并、精简、生成发布说明 |
+| `scripts/e2e.py` | 联网测试 |
+
 ## 测试情况
 
-- 在 Windows 上用精简版同时当服务器和客户端，客户端配置按 Passwall 的写法编写：REALITY + Vision、SOCKS / HTTP 入口、DNS、FakeDNS、负载均衡、分流规则均通过。
-- 官方自带的 VLESS / REALITY 端到端测试通过。
-- **还没有在真实路由器上运行过**。Linux 的透明代理（REDIRECT / TPROXY）代码没有改动，但没有实测；UPX 压缩版只确认了解压后与普通版完全一致，同样没有在路由器上运行过。
+每次发布前自动做这些检查：
+
+- 官方自带的相关测试，包括 VLESS + REALITY 端到端测试。
+- 用编好的程序同时当服务器和客户端，真的上网走一遍：REALITY + Vision、SOCKS / HTTP 入口、DNS、DoH、FakeDNS、负载均衡、分流规则、TLS 分片。客户端配置按 Passwall 的写法编写。
+- 在 Linux 上用 iptables 测透明代理（TCP，REDIRECT 方式）。
+- 用模拟器按 ARM64 和 MIPS 24Kc（小米 4A 千兆版这类 CPU）运行要发布的文件：普通版把上面的联网测试再走一遍，UPX 版确认能启动，并且解压后与普通版完全一致。
+
+**还没有在真实路由器上测试过**，UDP 的透明代理（TPROXY）也没有实测。
 
 `go test ./...` 里有几项需要 `resources/geosite.dat`、`resources/geoip.dat` 或访问外网，没有这些条件时会失败，官方原版也一样。
 
 ## 想看改了什么
 
-第一个提交是未改动的官方 v26.11.9 源码，之后的提交才是精简，可以直接对比。
-
+`upstream` 分支是官方源码（只去掉了官方自己的自动化配置），`main` 是精简后的，[两个分支对比](https://github.com/bennyzhou88/xray-mini/compare/upstream...main)就是全部改动。
 ## 许可证
 
 [Mozilla Public License 2.0](LICENSE)，与官方相同。
