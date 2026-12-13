@@ -1,249 +1,129 @@
-# Project X
+# xray-mini
 
-[Project X](https://github.com/XTLS) originates from XTLS protocol, providing a set of network tools such as [Xray-core](https://github.com/XTLS/Xray-core) and [REALITY](https://github.com/XTLS/REALITY).
+给 OpenWrt + [Passwall](https://github.com/Openwrt-Passwall/openwrt-passwall) 用的精简版 Xray：远程协议只留 **VLESS + REALITY（含 XTLS Vision）**。
 
-[README](https://github.com/XTLS/Xray-core#readme) is open, so feel free to submit your project [here](https://github.com/XTLS/Xray-core/pulls).
+> **本仓库是公开的**，任何人都可以查看、下载、修改和分享，遵守 [MPL-2.0](LICENSE) 许可证即可。
+>
+> 这是非官方的精简版，与 Project X 没有关系。代码来自官方 [XTLS/Xray-core](https://github.com/XTLS/Xray-core) **v26.11.9**，用起来有问题请在本仓库反馈，不要去打扰官方。思路来自 [wangz-code/xray-core-min](https://github.com/wangz-code/xray-core-min)。
 
-## Sponsors
+*An unofficial, public, trimmed build of Xray-core v26.11.9 for OpenWrt/Passwall. VLESS + REALITY/TLS over raw TCP only. MPL-2.0.*
 
-[![Remnawave](https://github.com/user-attachments/assets/a22d34ae-01ee-441c-843a-85356748ed1e)](https://docs.rw)
+## 体积
 
-[![Happ](https://github.com/user-attachments/assets/14055dab-e8bb-48bd-89e8-962709e4098e)](https://happ.su)
+未压缩，`-s -w` 编译：
 
-[![BlancVPN](https://github.com/user-attachments/assets/9145ea7d-5da3-446e-8143-710dba4292c3)](https://blanc.link/VMTSDqW)
+| 平台 | 官方全功能 | 精简后 |
+| --- | --- | --- |
+| linux/arm64 | 28.7 MB | 15.9 MB |
+| linux/mipsle（softfloat） | 33.1 MB | 18.6 MB |
 
-[**Sponsor Xray-core**](https://github.com/XTLS/Xray-core/issues/3668)
+两个精简后的文件用 xz 压缩都在 4 MB 左右，可以用来估计压缩后要占多少闪存。
 
-## Donation & NFTs
+## 留了什么，删了什么
 
-### [Collect a Project X NFT to support the development of Project X!](https://opensea.io/item/ethereum/0x5ee362866001613093361eb8569d59c4141b76d1/1)
+Passwall 会往配置里写 DNS、路由、透明代理入口等内容，缺了 Xray 就启动不了，所以这些保留。
 
-[<img alt="Project X NFT" width="150px" src="https://raw2.seadn.io/ethereum/0x5ee362866001613093361eb8569d59c4141b76d1/7fa9ce900fb39b44226348db330e32/8b7fa9ce900fb39b44226348db330e32.svg" />](https://opensea.io/item/ethereum/0x5ee362866001613093361eb8569d59c4141b76d1/1)
+| | 保留 | 删除 |
+| --- | --- | --- |
+| 远程协议 | VLESS | VMess、Trojan、Shadowsocks、WireGuard、Hysteria、MASQUE |
+| 传输 | raw（tcp） | XHTTP、gRPC、WebSocket、HTTPUpgrade、mKCP、XDRIVE、http 伪装头 |
+| 加密 | REALITY、TLS、Vision、VLESS Encryption | – |
+| 本地 | tunnel（dokodemo-door，透明代理）、SOCKS、HTTP、freedom、blackhole、loopback、dns | TUN |
+| 功能 | 路由分流、geosite / geoip、DNS（UDP / TCP / DoH）、FakeDNS、负载均衡和测速、TLS 分片、noise | API、统计、metrics、Lua 脚本、DNS over QUIC、geo 文件自动更新 |
+| 配置格式 | JSON | YAML、TOML |
+| 命令 | run、version、uuid、x25519、vlessenc、mlkem768、mldsa65 | api、convert、tls、wg |
 
-- **TRX(Tron)/USDT/USDC: `TNrDh5VSfwd4RPrwsohr6poyNTfFefNYan`**
-- **TON: `UQApeV-u2gm43aC1uP76xAC1m6vCylstaN1gpfBmre_5IyTH`**
-- **BTC: `1JpqcziZZuqv3QQJhZGNGBVdCBrGgkL6cT`**
-- **XMR: `4ABHQZ3yJZkBnLoqiKvb3f8eqUnX4iMPb6wdant5ZLGQELctcerceSGEfJnoCk6nnyRZm73wrwSgvZ2WmjYLng6R7sR67nq`**
-- **SOL/USDT/USDC: `3x5NuXHzB5APG6vRinPZcsUv5ukWUY1tBGRSJiEJWtZa`**
-- **ETH/USDT/USDC: `0xDc3Fe44F0f25D13CACb1C4896CD0D321df3146Ee`**
-- **Project X NFT: https://opensea.io/item/ethereum/0x5ee362866001613093361eb8569d59c4141b76d1/1**
-- **VLESS NFT: https://opensea.io/collection/vless**
-- **REALITY NFT: https://opensea.io/item/ethereum/0x5ee362866001613093361eb8569d59c4141b76d1/2**
-- **Related links: [VLESS Post-Quantum Encryption](https://github.com/XTLS/Xray-core/pull/5067), [XHTTP: Beyond REALITY](https://github.com/XTLS/Xray-core/discussions/4113), [Announcement of NFTs by Project X](https://github.com/XTLS/Xray-core/discussions/3633)**
+配置里用到已删的协议或传输时，Xray 会报错并拒绝启动，例如 `... is not included in this minimal build` 或 `unknown config id`。
 
-## License
+## 编译
 
-[Mozilla Public License Version 2.0](https://github.com/XTLS/Xray-core/blob/main/LICENSE)
+需要 [Go](https://go.dev/dl/) 1.27 或更新。
 
-## Documentation
-
-[Project X Official Website](https://xtls.github.io)
-
-## Telegram
-
-[Project X](https://t.me/projectXray)
-
-[Project X Channel](https://t.me/projectXtls)
-
-[Project VLESS](https://t.me/projectVless) (Русский)
-
-[Project XHTTP](https://t.me/projectXhttp) (Persian)
-
-## Installation
-
-- Linux Script
-  - [XTLS/Xray-install](https://github.com/XTLS/Xray-install) (**Official**)
-  - [tempest](https://github.com/team-cloudchaser/tempest) (supports [`systemd`](https://systemd.io) and [OpenRC](https://github.com/OpenRC/openrc); Linux-only)
-- Docker
-  - [ghcr.io/xtls/xray-core](https://ghcr.io/xtls/xray-core) (**Official**)
-  - [teddysun/xray](https://hub.docker.com/r/teddysun/xray)
-  - [wulabing/xray_docker](https://github.com/wulabing/xray_docker)
-- Web Panel
-  - [Remnawave](https://github.com/remnawave/panel)
-  - [3X-UI](https://github.com/MHSanaei/3x-ui)
-  - [PasarGuard](https://github.com/PasarGuard/panel)
-  - [Xray-UI](https://github.com/qist/xray-ui)
-  - [X-Panel](https://github.com/xeefei/X-Panel)
-  - [Marzban](https://github.com/Gozargah/Marzban)
-  - [Hiddify](https://github.com/hiddify/Hiddify-Manager)
-  - [TX-UI](https://github.com/AghayeCoder/tx-ui)
-  - [CELERITY](https://github.com/ClickDevTech/CELERITY-panel)
-- One Click
-  - [Xray-REALITY](https://github.com/zxcvos/Xray-script), [xray-reality](https://github.com/sajjaddg/xray-reality), [reality-ezpz](https://github.com/aleskxyz/reality-ezpz)
-  - [Xray_bash_onekey](https://github.com/hello-yunshu/Xray_bash_onekey), [XTool](https://github.com/LordPenguin666/XTool), [VPainLess](https://github.com/vpainless/vpainless)
-  - [v2ray-agent](https://github.com/mack-a/v2ray-agent), [Xray_onekey](https://github.com/wulabing/Xray_onekey), [ProxySU](https://github.com/proxysu/ProxySU)
-- Magisk
-  - [Magic_V2Ray](https://github.com/vincentng295/Magic_V2Ray)
-  - [Xray_For_Magisk](https://github.com/E7KMbb/Xray_For_Magisk)
-- Homebrew
-  - `brew install xray`
-
-## Usage
-
-- Example
-  - [VLESS-XTLS-uTLS-REALITY](https://github.com/XTLS/REALITY#readme)
-  - [VLESS-TCP-XTLS-Vision](https://github.com/XTLS/Xray-examples/tree/main/VLESS-TCP-XTLS-Vision)
-  - [All-in-One-fallbacks-Nginx](https://github.com/XTLS/Xray-examples/tree/main/All-in-One-fallbacks-Nginx)
-- Xray-examples
-  - [XTLS/Xray-examples](https://github.com/XTLS/Xray-examples)
-  - [chika0801/Xray-examples](https://github.com/chika0801/Xray-examples)
-  - [lxhao61/integrated-examples](https://github.com/lxhao61/integrated-examples)
-- Tutorial
-  - [XTLS Vision](https://github.com/chika0801/Xray-install)
-  - [REALITY (English)](https://cscot.pages.dev/2023/03/02/Xray-REALITY-tutorial/)
-  - [XTLS-Iran-Reality (English)](https://github.com/SasukeFreestyle/XTLS-Iran-Reality)
-  - [Xray REALITY with 'steal oneself' (English)](https://computerscot.github.io/vless-xtls-utls-reality-steal-oneself.html)
-  - [Xray with WireGuard inbound (English)](https://g800.pages.dev/wireguard)
-
-## GUI Clients
-
-- OpenWrt
-  - [PassWall](https://github.com/Openwrt-Passwall/openwrt-passwall), [PassWall 2](https://github.com/Openwrt-Passwall/openwrt-passwall2)
-  - [ShadowSocksR Plus+](https://github.com/fw876/helloworld)
-  - [luci-app-xray](https://github.com/yichya/luci-app-xray) ([openwrt-xray](https://github.com/yichya/openwrt-xray))
-- Asuswrt-Merlin
-  - [XRAYUI](https://github.com/DanielLavrushin/asuswrt-merlin-xrayui)
-  - [fancyss](https://github.com/hq450/fancyss)
-- Windows
-  - [v2rayN](https://github.com/2dust/v2rayN)
-  - [Furious](https://github.com/LorenEteval/Furious)
-  - [Invisible Man - Xray](https://github.com/InvisibleManVPN/InvisibleMan-XRayClient)
-  - [AnyPortal](https://github.com/AnyPortal/AnyPortal)
-  - [GenyConnect](https://github.com/genyleap/GenyConnect)
-  - [OneXray](https://github.com/OneXray/OneXray)
-  - [XrayUI-dev](https://github.com/PhoenixNil/XrayUI-dev)
-- Android
-  - [v2rayNG](https://github.com/2dust/v2rayNG)
-  - [X-flutter](https://github.com/XTLS/X-flutter)
-  - [SaeedDev94/Xray](https://github.com/SaeedDev94/Xray)
-  - [SimpleXray](https://github.com/lhear/SimpleXray)
-  - [XrayFA](https://github.com/Q7DF1/XrayFA)
-  - [AnyPortal](https://github.com/AnyPortal/AnyPortal)
-  - [OneXray](https://github.com/OneXray/OneXray)
-  - [AsteriskNG](https://github.com/Asterisk4Magisk/AsteriskNG)
-- iOS & macOS arm64 & tvOS
-  - [Happ](https://apps.apple.com/app/happ-proxy-utility/id6504287215) | [Happ RU](https://apps.apple.com/ru/app/happ-proxy-utility-plus/id6746188973) | [Happ tvOS](https://apps.apple.com/us/app/happ-proxy-utility-for-tv/id6748297274)
-  - [Streisand](https://apps.apple.com/app/streisand/id6450534064)
-  - [OneXray](https://github.com/OneXray/OneXray)
-  - [INCY](https://apps.apple.com/en/app/incy/id6756943388)
-- macOS arm64 & x64
-  - [Happ](https://apps.apple.com/app/happ-proxy-utility/id6504287215) | [Happ RU](https://apps.apple.com/ru/app/happ-proxy-utility-plus/id6746188973)
-  - [V2rayU](https://github.com/yanue/V2rayU)
-  - [V2RayXS](https://github.com/tzmax/V2RayXS)
-  - [Furious](https://github.com/LorenEteval/Furious)
-  - [OneXray](https://github.com/OneXray/OneXray)
-  - [GoXRay](https://github.com/goxray/desktop)
-  - [AnyPortal](https://github.com/AnyPortal/AnyPortal)
-  - [v2rayN](https://github.com/2dust/v2rayN)
-  - [GenyConnect](https://github.com/genyleap/GenyConnect)
-  - [INCY](https://apps.apple.com/en/app/incy/id6756943388)
-- Linux
-  - [v2rayA](https://github.com/v2rayA/v2rayA)
-  - [Furious](https://github.com/LorenEteval/Furious)
-  - [GorzRay](https://github.com/ketetefid/GorzRay)
-  - [GoXRay](https://github.com/goxray/desktop)
-  - [AnyPortal](https://github.com/AnyPortal/AnyPortal)
-  - [v2rayN](https://github.com/2dust/v2rayN)
-  - [GenyConnect](https://github.com/genyleap/GenyConnect)
-  - [OneXray](https://github.com/OneXray/OneXray)
-- HarmonyOS
-  - [Hey](https://github.com/popsiclelmlm/Hey)
-
-## Others that support VLESS, XTLS, REALITY, XUDP, PLUX...
-
-- iOS & macOS arm64 & tvOS
-  - [Anywhere](https://github.com/NodePassProject/Anywhere)
-  - [Shadowrocket](https://apps.apple.com/app/shadowrocket/id932747118)
-  - [Loon](https://apps.apple.com/us/app/loon/id1373567447)
-  - [Egern](https://apps.apple.com/us/app/egern/id1616105820)
-  - [Quantumult X](https://apps.apple.com/us/app/quantumult-x/id1443988620)
-- Xray Tools
-  - [xray-knife](https://github.com/lilendian0x00/xray-knife)
-  - [xray-checker](https://github.com/kutovoys/xray-checker)
-- Xray Wrapper
-  - [XTLS/libXray](https://github.com/XTLS/libXray)
-  - [xtls-sdk](https://github.com/remnawave/xtls-sdk)
-  - [xtlsapi](https://github.com/hiddify/xtlsapi)
-  - [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite)
-  - [flutter_vless](https://github.com/XIIIFOX/flutter_vless)
-  - [Xray-core-python](https://github.com/LorenEteval/Xray-core-python)
-  - [xray-api](https://github.com/XVGuardian/xray-api)
-- [XrayR](https://github.com/XrayR-project/XrayR)
-  - [XrayR-release](https://github.com/XrayR-project/XrayR-release)
-  - [XrayR-V2Board](https://github.com/missuo/XrayR-V2Board)
-- Cores
-  - [Amnezia VPN](https://github.com/amnezia-vpn)
-  - [mihomo](https://github.com/MetaCubeX/mihomo)
-  - [sing-box](https://github.com/SagerNet/sing-box)
-
-## Contributing
-
-[Code of Conduct](https://github.com/XTLS/Xray-core/blob/main/CODE_OF_CONDUCT.md)
-
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/XTLS/Xray-core)
-
-## Credits
-
-- [Xray-core v1.0.0](https://github.com/XTLS/Xray-core/releases/tag/v1.0.0) was forked from [v2fly-core 9a03cc5](https://github.com/v2fly/v2ray-core/commit/9a03cc5c98d04cc28320fcee26dbc236b3291256), and we have made & accumulated a huge number of enhancements over time, check [the release notes for each version](https://github.com/XTLS/Xray-core/releases).
-- For third-party projects used in [Xray-core](https://github.com/XTLS/Xray-core), check your local or [the latest go.mod](https://github.com/XTLS/Xray-core/blob/main/go.mod).
-
-### Bundled Third-Party Components Redistribution
-
-**Certain optional features dynamically load third-party components. These optional components are separate works distributed under their own licenses, and are bundled into the ZIP package for ease of use. Users may replace these components under the licenses from these components.**
-
-These components include:
-
-#### Wintun
-
-This distribution contains unmodified official precompiled and pre-signed Wintun binaries.
-
-- Project: Wintun
-- Copyright: Copyright (C) 2018-2021 WireGuard LLC. All Rights Reserved.
-- Redistribution License: Prebuilt Binaries License (PBL) bundled with official precompiled and pre-signed binaries from wintun.net
-- Component(s): wintun.dll
-- Source: https://www.wintun.net/
-- Included in:
-  - Windows x86 (windows-32, win7-32)
-  - Windows x86-64 (windows-64, win7-64)
-  - Windows AArch64 (windows-arm64)
-- Notes: Wintun is an optional runtime-loaded component only used for TUN inbound functionality on supported Windows platforms.
-
-## One-line Compilation
-
-### Windows (PowerShell)
+Windows（PowerShell）：
 
 ```powershell
-$env:CGO_ENABLED=0
-go build -o xray.exe -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -v ./main
+powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-### Linux / macOS
+Linux / macOS：
 
 ```bash
-CGO_ENABLED=0 go build -o xray -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -v ./main
+sh build.sh
 ```
 
-### Reproducible Releases
+编好的文件在 `dist` 文件夹：
 
-Make sure that you are using the same Go version, and remember to set the git commit id (7 bytes):
+| 文件 | 用在哪 |
+| --- | --- |
+| `xray-linux-arm64` | 64 位 ARM 路由器（`uname -m` 显示 `aarch64`） |
+| `xray-linux-mipsle-softfloat` | MT7621 等路由器，如小米 4A 千兆版（`uname -m` 显示 `mips`，OpenWrt 架构 `mipsel_24kc`） |
 
-```bash
-CGO_ENABLED=0 go build -o xray -trimpath -buildvcs=false -gcflags="all=-l=4" -ldflags="-X github.com/xtls/xray-core/core.build=REPLACE -s -w -buildid=" -v ./main
-```
+国内下载依赖慢，可以先设置镜像：`go env -w GOPROXY=https://goproxy.cn,direct`
 
-For Android:
+## 装进 Passwall
 
-```bash
-GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC=/path/to/aarch64-linux-android24-clang go build -o xray -trimpath -buildvcs=false -gcflags="all=-l=4" -ldflags="-X github.com/xtls/xray-core/core.build=REPLACE -s -w -buildid= -checklinkname=0 -extldflags=-Wl,--pack-dyn-relocs=android" -v ./main
-GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC=/path/to/x86_64-linux-android24-clang go build -o xray -trimpath -buildvcs=false -gcflags="all=-l=4" -ldflags="-X github.com/xtls/xray-core/core.build=REPLACE -s -w -buildid= -checklinkname=0 -extldflags=-Wl,--pack-dyn-relocs=android" -v ./main
-```
+适用于支持 Xray 26.9.9 或更新的 Passwall。下面假设路由器地址是 `192.168.1.1`，以 ARM64 为例；小米 4A 千兆版这类把文件名换成 `xray-linux-mipsle-softfloat`。
 
-If you are compiling a 32-bit MIPS/MIPSLE target, use this command instead:
+1. 登录路由器，确认架构和剩余空间（看 `/overlay` 那行的 Available）：
 
-```bash
-CGO_ENABLED=0 go build -o xray -trimpath -buildvcs=false -gcflags="-l=4" -ldflags="-X github.com/xtls/xray-core/core.build=REPLACE -s -w -buildid=" -v ./main
-```
+   ```sh
+   uname -m; df -h
+   ```
 
-## Stargazers over time
+2. 在电脑上把文件传到路由器的内存盘：
 
-[![Stargazers over time](https://starchart.cc/XTLS/Xray-core.svg)](https://starchart.cc/XTLS/Xray-core)
+   ```sh
+   scp -O dist/xray-linux-arm64 root@192.168.1.1:/tmp/xray-mini
+   ```
+
+3. 在路由器上先试运行，看得到版本号再继续：
+
+   ```sh
+   chmod +x /tmp/xray-mini
+   /tmp/xray-mini version
+   ```
+
+   报 `Illegal instruction`、`not found` 或 `syntax error`，多半是架构选错了。
+
+4. 停掉 Passwall，备份原来的程序再替换：
+
+   ```sh
+   /etc/init.d/passwall stop
+   cp /usr/bin/xray /tmp/xray-backup
+   cp /tmp/xray-mini /usr/bin/xray && chmod 755 /usr/bin/xray
+   /usr/bin/xray version
+   /etc/init.d/passwall start
+   ```
+
+   `/tmp` 重启就清空，备份最好再拷一份到电脑上。
+
+5. 在 Passwall 里确认节点：类型 **Xray**，协议 **VLESS**，传输 **RAW (TCP)**，开启 **TLS** 和 **REALITY**，flow 选 **xtls-rprx-vision**，其余按服务器填。
+
+注意：
+
+- **不要在 Passwall 的「组件更新」里更新 Xray**，那会下载官方全功能版，把这个覆盖掉。
+- 订阅里的 VMess、Trojan、Hysteria 等节点，以及 VLESS + WS / gRPC / XHTTP 节点都用不了。
+- 换回原版：把备份拷回 `/usr/bin/xray`，再重启 Passwall。
+
+### 闪存很小的路由器
+
+小米 4A 千兆版只有 16 MB 闪存，替换前一定先看剩余空间。放不下时有两种办法：
+
+- 先在电脑上用 [UPX](https://upx.github.io/) 压缩：`upx --lzma --best dist/xray-linux-mipsle-softfloat`。代价是运行时会多占内存，启动也慢一些。
+- 把程序放进 `/tmp`（内存），在 Passwall 的「组件更新」页把 Xray 的程序路径改成 `/tmp/xray`，再写一个开机脚本从 U 盘或局域网取文件。每次重启都要重新取。
+
+## 测试情况
+
+- 在 Windows 上用精简版同时当服务器和客户端，客户端配置按 Passwall 的写法编写：REALITY + Vision、SOCKS / HTTP 入口、DNS、FakeDNS、负载均衡、分流规则均通过。
+- 官方自带的 VLESS / REALITY 端到端测试通过。
+- **还没有在真实路由器上运行过**。Linux 的透明代理（REDIRECT / TPROXY）代码没有改动，但没有实测；UPX 压缩后的文件也没有测过。
+
+`go test ./...` 里有几项需要 `resources/geosite.dat`、`resources/geoip.dat` 或访问外网，没有这些条件时会失败，官方原版也一样。
+
+## 想看改了什么
+
+第一个提交是未改动的官方 v26.11.9 源码，之后的提交才是精简，可以直接对比。
+
+## 许可证
+
+[Mozilla Public License 2.0](LICENSE)，与官方相同。

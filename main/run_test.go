@@ -19,7 +19,7 @@ func TestRunConfigCommands(t *testing.T) {
 		return
 	}
 	dir := t.TempDir()
-	config := filepath.Join(dir, "config.yaml")
+	config := filepath.Join(dir, "config.json")
 	script := filepath.Join(dir, "config.lua")
 	binary := filepath.Join(dir, "config.pb")
 	message := filepath.Join(dir, "user.tmsg")
@@ -53,9 +53,6 @@ func TestRunConfigCommands(t *testing.T) {
 		{"dump", []string{"run", "-dump", "-c", config}, 0, nil},
 		{"stdin pipe", []string{"run", "-test", "-c", "stdin:"}, 0, nil},
 		{"stdin file", []string{"run", "-test", "-c", "stdin:"}, 0, file},
-		{"convert json", []string{"convert", "json", message}, 0, nil},
-		{"convert pb", []string{"convert", "pb", "-debug", config}, 0, nil},
-		{"convert pb stdin", []string{"convert", "pb", "-debug", "stdin:"}, 0, file},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

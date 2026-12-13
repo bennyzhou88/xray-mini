@@ -42,6 +42,9 @@ func mergeConfigs(files []*core.ConfigSource) (*conf.Config, error) {
 			return nil, errors.New("failed to read config: ", file).Base(err)
 		}
 		decoder := ReaderDecoderByFormat[file.Format]
+		if decoder == nil {
+			return nil, errors.New("this minimal build only reads JSON configs, not ", file.Format)
+		}
 		if file.Format == "json" && UseStrictJSON {
 			decoder = DecodeJSONConfigStrict
 		}
@@ -72,8 +75,6 @@ var ReaderDecoderByFormat = make(map[string]readerDecoder)
 
 func init() {
 	ReaderDecoderByFormat["json"] = DecodeJSONConfig
-	ReaderDecoderByFormat["yaml"] = DecodeYAMLConfig
-	ReaderDecoderByFormat["toml"] = DecodeTOMLConfig
 
 	core.ConfigBuilderForFiles = BuildConfig
 	core.ConfigMergedFormFiles = MergeConfigFromFiles
