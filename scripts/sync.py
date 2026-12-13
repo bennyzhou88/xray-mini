@@ -133,7 +133,7 @@ def notes(tag, release):
 | 路由器 | 下载 |
 | --- | --- |
 | 64 位 ARM（`uname -m` 显示 `aarch64`） | {cell('xray-linux-arm64-upx')} |
-| MT7621 等，如小米 4A 千兆版（`mipsel_24kc`） | {cell('xray-linux-mipsle-softfloat-upx')} |
+| MT7620、MT7621 等，如大麦 DW22D、小米 4A 千兆版（`mipsel_24kc`） | {cell('xray-linux-mipsle-softfloat-upx')} |
 
 - 能用的节点：**VLESS + REALITY（或 TLS）**，传输是 **RAW（TCP）** 或 **XHTTP**，两种可以混用。
 - 保留本地的 SOCKS、HTTP、透明代理入口和 DNS、分流、负载均衡。
@@ -141,7 +141,7 @@ def notes(tag, release):
 
 安装步骤见 [README](https://github.com/{REPO}#装进-passwall)。`SHA256SUMS.txt` 可用来核对下载的文件是否完整。
 
-自动测试在 GitHub 的 Linux 电脑和模拟器上进行，替换前请先备份原来的 `/usr/bin/xray`。''')
+自动测试在 GitHub 的 Linux 电脑和模拟器上进行；真实路由器的实测记录见 [README](https://github.com/{REPO}#真实路由器实测)。替换前请先备份原来的 `/usr/bin/xray`。''')
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8', newline='\n')

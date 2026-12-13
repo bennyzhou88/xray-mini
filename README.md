@@ -15,7 +15,7 @@
 | 文件 | 用在哪 |
 | --- | --- |
 | `xray-linux-arm64-upx` | 64 位 ARM 路由器（`uname -m` 显示 `aarch64`） |
-| `xray-linux-mipsle-softfloat-upx` | MT7621 等路由器，如小米 4A 千兆版（`uname -m` 显示 `mips`，OpenWrt 架构 `mipsel_24kc`） |
+| `xray-linux-mipsle-softfloat-upx` | MT7620、MT7621 等路由器，如大麦 DW22D、小米 4A 千兆版（`uname -m` 显示 `mips`，OpenWrt 架构 `mipsel_24kc`） |
 
 文件用 [UPX](https://upx.github.io/) 压缩过：省闪存，但运行时多占内存、启动慢一些。闪存够用、想要没压缩的，在电脑上 `upx -d 文件名` 就能还原。
 
@@ -143,7 +143,13 @@ sh build.sh
 - 在 Linux 上用 iptables 测透明代理（TCP，REDIRECT 方式）。
 - 用模拟器按 ARM64 和 MIPS 24Kc（小米 4A 千兆版这类 CPU）运行：没压缩的文件把上面的联网测试再走一遍，发布的压缩文件确认能启动，并且解压后与没压缩的完全一致。
 
-**真实路由器上的测试还很少**：只确认过早先的版本能在一台 mipsle 路由器上启动并读取 Passwall 的配置，还没有完整上网的记录。UDP 的透明代理（TPROXY）也没有实测。
+### 真实路由器实测
+
+| 路由器 | 硬件 | 系统 | 节点 | 结果 |
+| --- | --- | --- | --- | --- |
+| 大麦 DW22D（DomyWifi DW22D） | MT7620A 单核 580MHz（mipsel_24kc），128MB 内存，16MB 闪存 | OpenWrt 25.12.6 官方版（ramips/mt7620） | v26.11.9，VLESS + XHTTP + REALITY | 正常使用 |
+
+其他型号还没有实测记录，ARM64 也还没有。欢迎在 [Issues](https://github.com/bennyzhou88/xray-mini/issues) 里补充你的路由器型号和结果。自动测试没有覆盖 UDP 的透明代理（TPROXY）。
 
 `go test ./...` 里有几项需要 `resources/geosite.dat`、`resources/geoip.dat` 或访问外网，没有这些条件时会失败，官方原版也一样。
 
