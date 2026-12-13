@@ -2,14 +2,13 @@ package http
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/base64"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
-	"text/template"
 	"time"
 
 	"github.com/xtls/xray-core/common"
@@ -187,26 +186,11 @@ func fillRequestHeader(ctx context.Context, header []*Header) ([]*Header, error)
 		src = net.TCPDestination(net.AnyIP, 0)
 	}
 
-	data := struct {
-		Source net.Destination
-		Target net.Destination
-	}{
-		Source: src,
-		Target: ob.Target,
-	}
-
+	// No text/template here, see main/commands/base/help.go. Only whole values are supported.
+	r := strings.NewReplacer("{{.Source}}", src.String(), "{{.Target}}", ob.Target.String())
 	filled := make([]*Header, len(header))
 	for i, h := range header {
-		tmpl, err := template.New(h.Key).Parse(h.Value)
-		if err != nil {
-			return nil, err
-		}
-		var buf bytes.Buffer
-
-		if err = tmpl.Execute(&buf, data); err != nil {
-			return nil, err
-		}
-		filled[i] = &Header{Key: h.Key, Value: buf.String()}
+		filled[i] = &Header{Key: h.Key, Value: r.Replace(h.Value)}
 	}
 
 	return filled, nil

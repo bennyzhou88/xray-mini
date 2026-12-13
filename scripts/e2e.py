@@ -1,8 +1,8 @@
-"""Start a REALITY server and a Passwall-style client, both with the given binary, and push real traffic through.
+"""Start a REALITY server (official Xray) and a Passwall-style client (this build), and push real traffic through.
 
-  e2e.py [--xhttp] [--redirect] XRAY [ARGS...]
+  e2e.py [--xhttp] [--redirect] OFFICIAL_XRAY XRAY [ARGS...]
 
-XRAY may be an emulator followed by the binary. --xhttp: test the XHTTP build instead of the raw one.
+XRAY may be an emulator followed by the binary. --xhttp: connect over XHTTP instead of raw.
 --redirect also tests transparent proxying with iptables (root).
 """
 import json
@@ -19,7 +19,7 @@ import uuid
 args = sys.argv[1:]
 REDIRECT = '--redirect' in args
 XHTTP = '--xhttp' in args
-X = [a for a in args if a not in ('--redirect', '--xhttp')]
+OFFICIAL, *X = [a for a in args if a not in ('--redirect', '--xhttp')]
 METHOD, OTHER = ('xhttp', 'raw') if XHTTP else ('raw', 'xhttp')
 FLOW = {} if XHTTP else {'flow': 'xtls-rprx-vision'}
 TRANSPORT = {'method': METHOD, **({'xhttpSettings': {'path': '/e2e', 'mode': 'auto'}} if XHTTP else {})}
@@ -28,8 +28,8 @@ DNS = os.environ.get('E2E_DNS', '223.5.5.5')  # must answer on TCP 53 and at htt
 SITE, SITE2, SNI = 'www.bing.com', 'www.cloudflare.com', 'www.apple.com'
 
 
-def run(*a):
-    r = subprocess.run([*X, *a], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
+def run(*a, exe=None):
+    r = subprocess.run([*(exe or X), *a], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
                        errors='replace', timeout=120)
     return r.returncode, r.stdout
 
@@ -38,7 +38,8 @@ code, out = run('version')
 print(out.strip())
 if code:
     sys.exit('the binary does not run')
-keys = run('x25519')[1]
+print('server:', run('version', exe=[OFFICIAL])[1].splitlines()[0])
+keys = run('x25519', exe=[OFFICIAL])[1]
 priv = re.search(r'PrivateKey:\s*(\S+)', keys).group(1)
 pub = re.search(r'(?:Password|PublicKey)[^:]*:\s*(\S+)', keys).group(1)
 uid, sid = str(uuid.uuid4()), '0123abcd'
@@ -92,6 +93,10 @@ client = {
          'settings': {'auth': 'noauth', 'udp': True},
          'sniffing': {'enabled': True, 'destOverride': ['http', 'tls', 'quic'], 'routeOnly': True}},
         {'listen': '127.0.0.1', 'port': 24071, 'protocol': 'http', 'settings': {'allowTransparent': False}},
+        # goes out through our own password protected SOCKS server and only then to the node
+        {'tag': 'chain-in', 'listen': '127.0.0.1', 'port': 24072, 'protocol': 'http', 'settings': {}},
+        {'tag': 'socks-auth', 'listen': '127.0.0.1', 'port': 24073, 'protocol': 'socks',
+         'settings': {'auth': 'password', 'accounts': [{'user': 'u', 'pass': 'p'}], 'udp': True}},
         redir('tcp_redir', 24041, 'tcp', 'redirect'),
         redir('udp_redir', 24042, 'udp', 'tproxy'),
         {'listen': '127.0.0.1', 'port': 24053, 'protocol': 'tunnel', 'tag': 'dns-in',
@@ -104,6 +109,7 @@ client = {
                       'rules': [{'action': 'hijack', 'qType': '1,28'}, {'action': 'direct'}]}},
         {'protocol': 'freedom', 'tag': 'direct', 'settings': {'finalRules': [{'action': 'allow'}]},
          'streamSettings': {'sockopt': {'mark': 255, 'domainStrategy': 'UseIP'}}},
+        {'protocol': 'socks', 'tag': 'socks-out', 'settings': {'address': '127.0.0.1', 'port': 24073, 'user': 'u', 'pass': 'p'}},
         {'protocol': 'blackhole', 'tag': 'blackhole'}],
     'observatory': {'subjectSelector': ['blc-'], 'probeUrl': f'https://{SNI}/', 'probeInterval': '5s',
                     'enableConcurrency': True},
@@ -115,6 +121,7 @@ client = {
         'rules': [
             {'inboundTag': ['dns-in'], 'outboundTag': 'dns-out'},
             {'inboundTag': ['dns-global', 'dns-in-doh'], 'outboundTag': 'default'},
+            {'inboundTag': ['chain-in'], 'outboundTag': 'socks-out'},
             {'inboundTag': ['lo-to-b1'], 'balancerTag': 'balancer-b1'},
             {'domain': ['domain:blocked.example'], 'outboundTag': 'blackhole'},
             {'ruleTag': 'default', 'network': 'tcp,udp', 'outboundTag': 'default'}]},
@@ -153,38 +160,79 @@ def curl(*a):
     return r.stdout[:1] in ('2', '3'), r.stdout
 
 
-def dns(name):
-    q = struct.pack('>6H', 7, 256, 1, 0, 0, 0) + b''.join(bytes([len(x)]) + x.encode() for x in name.split('.')) \
+def query(name):
+    return struct.pack('>6H', 7, 256, 1, 0, 0, 0) + b''.join(bytes([len(x)]) + x.encode() for x in name.split('.')) \
         + b'\0' + struct.pack('>2H', 1, 1)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.settimeout(10)
-        try:
-            s.sendto(q, ('127.0.0.1', 24053))
-            d = s.recv(4096)
-        except OSError as e:
-            return False, str(e)
+
+
+def answer(d):
     return struct.unpack('>H', d[6:8])[0] > 0, socket.inet_ntoa(d[-4:])
 
 
-paths = {'server': save('server.json', server), 'client': save('client.json', client)}
-for n, p in paths.items():
-    code, out = run('run', '-test', '-c', p)
-    check('config ' + n, code == 0, out[-600:] if code else '')
-for what in ('grpc', OTHER):
-    c = json.loads(json.dumps(client))
-    c['outbounds'][1]['streamSettings']['method'] = what
-    code, out = run('run', '-test', '-c', save('bad.json', c))
-    check('rejects ' + what, code != 0 and 'not included in this minimal build' in out)
-c = json.loads(json.dumps(client))
-c['outbounds'][1]['protocol'] = 'vmess'
-check('rejects vmess', run('run', '-test', '-c', save('bad.json', c))[0] != 0)
+def dns(name):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(10)
+        try:
+            s.sendto(query(name), ('127.0.0.1', 24053))
+            return answer(s.recv(4096))
+        except OSError as e:
+            return False, str(e)
 
+
+def socks_udp(name):
+    """DNS query through SOCKS5 UDP ASSOCIATE"""
+    try:
+        with socket.create_connection(('127.0.0.1', 24070), 10) as t, \
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            t.sendall(b'\5\1\0')
+            t.recv(2)
+            t.sendall(b'\5\3\0\1' + bytes(6))
+            port = struct.unpack('>H', t.recv(64)[8:10])[0]
+            s.settimeout(10)
+            s.sendto(b'\0\0\0\1' + socket.inet_aton(DNS) + struct.pack('>H', 53) + query(name), ('127.0.0.1', port))
+            return answer(s.recv(4096)[10:])
+    except OSError as e:
+        return False, str(e)
+
+paths = {'server': save('server.json', server), 'client': save('client.json', client)}
+code, out = run('run', '-test', '-c', paths['server'], exe=[OFFICIAL])
+check('server config', code == 0, out[-600:] if code else '')
+code, out = run('run', '-test', '-c', paths['client'])
+check('client config', code == 0, out[-600:] if code else '')
+
+
+def variant(change):
+    c = json.loads(json.dumps(client))
+    change(c)
+    return run('run', '-test', '-c', save('variant.json', c))
+
+
+def stream(i, **kw):
+    return lambda c: c['outbounds'][i]['streamSettings'].update(kw)
+
+
+def h3(c):
+    s = c['outbounds'][1]['streamSettings']
+    del s['realitySettings']
+    s.update(method='xhttp', security='tls', tlsSettings={'serverName': SNI, 'alpn': ['h3']})
+
+
+code, out = variant(stream(2, method=OTHER))
+check('raw and xhttp nodes together', code == 0, out[-600:] if code else '')
+for what in ('grpc', 'ws'):
+    code, out = variant(stream(1, method=what))
+    check('rejects ' + what, code != 0 and 'not included in this minimal build' in out)
+code, out = variant(h3)
+check('rejects xhttp over h3', code != 0 and 'not included in this minimal build' in out)
+check('rejects vmess', variant(lambda c: c['outbounds'][1].update(protocol='vmess'))[0] != 0)
+check('rejects vless server', run('run', '-test', '-c', paths['server'])[0] != 0)
 procs, logs = [], {}
 rule = None
 try:
     for n, p in paths.items():
         logs[n] = open(os.path.join(W, n + '.log'), 'w')
-        procs.append(subprocess.Popen([*X, 'run', '-c', p], stdout=logs[n], stderr=subprocess.STDOUT))
+        exe = [OFFICIAL] if n == 'server' else X
+        procs.append(subprocess.Popen([*exe, 'run', '-c', p], stdout=logs[n], stderr=subprocess.STDOUT))
         time.sleep(3)
     # A fresh REALITY server holds its first connections for about 5 s, so the first probe may fail.
     alive, end = set(), time.time() + 120
@@ -197,6 +245,10 @@ try:
     check('socks, https', *retry(lambda: curl(*socks, f'https://{SITE}/')))
     check('http proxy, https', *retry(lambda: curl(*http, f'https://{SITE2}/')))
     check('socks, plain http', *retry(lambda: curl(*socks, f'http://{SITE}/')))
+    check('http in, socks out, socks in', *retry(lambda: curl('-x', 'http://127.0.0.1:24072', f'https://{SITE}/')))
+    ok, info = curl('-x', 'socks5h://u:wrong@127.0.0.1:24073', f'https://{SITE}/')
+    check('socks refuses a wrong password', not ok, info)
+    check('socks udp', *retry(lambda: socks_udp(SITE)))
     ok, info = curl(*socks, 'http://blocked.example/')
     check('blackhole rule', not ok, info)
     check('dns over tcp', *retry(lambda: dns(SITE)))

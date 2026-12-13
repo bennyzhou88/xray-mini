@@ -102,20 +102,17 @@ jobs:
         if: steps.check.outputs.go == 'true'
         run: |
           python3 scripts/sync.py tidy
-          for v in raw xhttp; do
-            go build -tags $v ./...
-            go vet -copylocks=false -tags $v ./... # 官方的 XHTTP 代码过不了 copylocks
-          done
+          go build -o /dev/null ./main
+          go vet -copylocks=false -tags server ./... # 官方的 XHTTP 代码过不了 copylocks
 
       - name: 官方自带的测试
         if: steps.check.outputs.go == 'true'
         run: |
           t() {
-            go test -timeout 20m ./testing/scenarios ./infra/... ./core ./main ./proxy/... \
+            go test -timeout 20m -tags server ./testing/scenarios ./infra/... ./core ./main ./proxy/... \
               ./app/dispatcher ./app/observatory/... ./app/policy ./app/proxyman/... \
               ./transport/internet ./transport/internet/finalmask/... ./transport/internet/udp ./transport/pipe \
-              ./common/buf ./common/mux &&
-            go test -timeout 20m -tags xhttp ./transport/internet/splithttp ./transport/internet/hysteria/... ./infra/conf/... ./main
+              ./transport/internet/splithttp ./common/buf ./common/mux
           }
           t || { echo '::warning::有测试没过，重试一次'; t; }
 
@@ -124,9 +121,12 @@ jobs:
         run: |
           set -eu
           sh build.sh
-          for v in raw xhttp; do
-            CGO_ENABLED=0 go build -o "$RUNNER_TEMP/xray-$v" -tags $v -trimpath -buildvcs=false -ldflags '-s -w -buildid=' ./main
-          done
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/xray-amd64" -trimpath -buildvcs=false -ldflags '-s -w -buildid=' ./main
+
+          # 官方原版，联网测试里当服务器
+          git worktree add -q --detach "$RUNNER_TEMP/official" "$(git rev-parse -q --verify refs/heads/upstream || git rev-parse origin/upstream)"
+          (cd "$RUNNER_TEMP/official" && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/xray-official" ./main)
+          git worktree remove --force "$RUNNER_TEMP/official"
 
           f=upx-5.3.1-amd64_linux.tar.xz
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/$f" "https://github.com/upx/upx/releases/download/v5.3.1/$f"
@@ -134,21 +134,21 @@ jobs:
           tar -xJf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP"
           upx="$RUNNER_TEMP/upx-5.3.1-amd64_linux/upx"
           cd dist
-          for x in xray-linux-arm64 xray-linux-mipsle-softfloat xray-xhttp-linux-arm64 xray-xhttp-linux-mipsle-softfloat; do
+          for x in xray-linux-arm64 xray-linux-mipsle-softfloat; do
             "$upx" -q --best --lzma -o "$x-upx" "$x"
             "$upx" -q -d -o "$RUNNER_TEMP/back" "$x-upx"
             cmp "$x" "$RUNNER_TEMP/back"
             rm "$RUNNER_TEMP/back"
           done
-          sha256sum xray-* > SHA256SUMS.txt
+          sha256sum *-upx > SHA256SUMS.txt
           ls -l
 
       - name: 真实联网测试（Reality、DNS、透明代理）
         if: steps.check.outputs.go == 'true'
         run: |
           t() { sudo -E python3 scripts/e2e.py --redirect "$@" || { echo '::warning::没过，一分钟后重试'; sleep 60; sudo -E python3 scripts/e2e.py --redirect "$@"; }; }
-          t "$RUNNER_TEMP/xray-raw"
-          t --xhttp "$RUNNER_TEMP/xray-xhttp"
+          t "$RUNNER_TEMP/xray-official" "$RUNNER_TEMP/xray-amd64"
+          t --xhttp "$RUNNER_TEMP/xray-official" "$RUNNER_TEMP/xray-amd64"
 
       - name: 在模拟的路由器 CPU 上试运行
         if: steps.check.outputs.go == 'true'
@@ -166,10 +166,11 @@ jobs:
             run "$x" "$x" version | tee /dev/stderr | grep -qF "Xray ${TAG#v} "
           done
           t() { sudo -E python3 scripts/e2e.py "$@" || sudo -E python3 scripts/e2e.py "$@"; }
-          t "$arm" dist/xray-linux-arm64
-          t "$mips" -cpu 24Kc dist/xray-linux-mipsle-softfloat
-          t --xhttp "$arm" dist/xray-xhttp-linux-arm64
-          t --xhttp "$mips" -cpu 24Kc dist/xray-xhttp-linux-mipsle-softfloat
+          for how in '' --xhttp; do
+            t $how "$RUNNER_TEMP/xray-official" "$arm" dist/xray-linux-arm64
+            t $how "$RUNNER_TEMP/xray-official" "$mips" -cpu 24Kc dist/xray-linux-mipsle-softfloat
+          done
+
       - name: 提交代码
         if: steps.check.outputs.go == 'true' && steps.check.outputs.merge == 'true' && !inputs.dry_run
         env:
@@ -189,7 +190,7 @@ jobs:
         run: |
           set -eu
           python3 scripts/sync.py notes "$TAG" "$RELEASE" > "$RUNNER_TEMP/notes.md"
-          gh release create "$RELEASE" dist/* --target "$(git rev-parse HEAD)" --title "xray-mini $RELEASE" \
+          gh release create "$RELEASE" dist/*-upx dist/SHA256SUMS.txt --target "$(git rev-parse HEAD)" --title "xray-mini $RELEASE" \
             --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$PRE"
 
       - name: 试跑结果

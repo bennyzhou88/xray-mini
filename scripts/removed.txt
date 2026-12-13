@@ -63,13 +63,7 @@ transport/internet/finalmask/xmc
 transport/internet/grpc
 transport/internet/headers/http
 transport/internet/httpupgrade
-transport/internet/hysteria/config.go
-transport/internet/hysteria/config.pb.go
-transport/internet/hysteria/config.proto
-transport/internet/hysteria/conn.go
-transport/internet/hysteria/dialer.go
-transport/internet/hysteria/hub.go
-transport/internet/hysteria/hysteria_test.go
+transport/internet/hysteria
 transport/internet/kcp
 transport/internet/masque
 transport/internet/tls/grpc.go

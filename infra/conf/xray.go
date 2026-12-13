@@ -25,7 +25,6 @@ var (
 		"http":          func() interface{} { return new(HTTPServerConfig) },
 		"mixed":         func() interface{} { return new(SocksServerConfig) },
 		"socks":         func() interface{} { return new(SocksServerConfig) },
-		"vless":         func() interface{} { return new(VLessInboundConfig) },
 	}, "protocol", "settings")
 
 	outboundConfigLoader = NewJSONConfigLoader(ConfigCreatorCache{
@@ -159,14 +158,14 @@ func (c *InboundDetourConfig) Build() (*core.InboundHandlerConfig, error) {
 		if err != nil {
 			return nil, err
 		}
+		if !withServer && (ss.SecurityType != "" || ss.ProtocolName != "tcp") {
+			return nil, errors.New("inbounds with TLS, REALITY or XHTTP are not included in this client-only build")
+		}
 		receiverSettings.StreamSettings = ss
 		if strings.Contains(ss.SecurityType, "reality") && (receiverSettings.PortList == nil ||
 			len(receiverSettings.PortList.Ports()) != 1 || receiverSettings.PortList.Ports()[0] != 443) {
 			errors.LogWarning(context.Background(), `REALITY: Listening on non-443 ports will increase the likelihood of your server's IP being blocked by the GFW`)
 		}
-	}
-	if err := checkVlessTransport(c.Protocol, receiverSettings.StreamSettings); err != nil {
-		return nil, err
 	}
 	if c.SniffingConfig != nil {
 		s, err := c.SniffingConfig.Build()
@@ -295,9 +294,6 @@ func (c *OutboundDetourConfig) Build() (*core.OutboundHandlerConfig, error) {
 			return nil, errors.New("failed to build stream settings for outbound detour").Base(err)
 		}
 		senderSettings.StreamSettings = ss
-	}
-	if err := checkVlessTransport(c.Protocol, senderSettings.StreamSettings); err != nil {
-		return nil, err
 	}
 
 	if c.MuxSettings != nil {

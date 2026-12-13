@@ -1,3 +1,5 @@
+//go:build server
+
 package splithttp
 
 // upload_queue is a specialized priorityqueue + channel to reorder generic

@@ -25,7 +25,6 @@ import (
 	"unsafe"
 
 	utls "github.com/refraction-networking/utls"
-	"github.com/xtls/reality"
 	"github.com/xtls/xray-core/common/crypto"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
@@ -34,38 +33,6 @@ import (
 	"github.com/xtls/xray-core/transport/internet/tls"
 	"golang.org/x/net/http2"
 )
-
-type Conn struct {
-	*reality.Conn
-	suppressCloseNotify atomic.Bool
-}
-
-func (c *Conn) SuppressCloseNotify() {
-	c.suppressCloseNotify.Store(true)
-}
-
-func (c *Conn) Close() error {
-	if c.suppressCloseNotify.Load() {
-		return c.Conn.NetConn().Close()
-	}
-	return c.Conn.Close()
-}
-
-func (c *Conn) HandshakeAddress() net.Address {
-	if err := c.Handshake(); err != nil {
-		return nil
-	}
-	state := c.ConnectionState()
-	if state.ServerName == "" {
-		return nil
-	}
-	return net.ParseAddress(state.ServerName)
-}
-
-func Server(c net.Conn, config *reality.Config) (net.Conn, error) {
-	realityConn, err := reality.Server(context.Background(), c, config)
-	return &Conn{Conn: realityConn}, err
-}
 
 type UConn struct {
 	*utls.UConn

@@ -1,51 +1,50 @@
 # xray-mini
 
-给 OpenWrt + [Passwall](https://github.com/Openwrt-Passwall/openwrt-passwall) 用的精简版 Xray：远程协议只留 **VLESS + REALITY**。分两个版本，按节点的传输方式选：**RAW 版**（TCP，含 XTLS Vision）和 **XHTTP 版**。
+给 OpenWrt + [Passwall](https://github.com/Openwrt-Passwall/openwrt-passwall) 用的精简版 Xray：远程协议只留 **VLESS + REALITY**，传输支持 **RAW（TCP，含 XTLS Vision）** 和 **XHTTP**，只当客户端用。压缩后约 3.5 MB。
 
 > **本仓库是公开的**，任何人都可以查看、下载、修改和分享，遵守 [MPL-2.0](LICENSE) 许可证即可。
 >
 > 这是非官方的精简版，与 Project X 没有关系。代码来自官方 [XTLS/Xray-core](https://github.com/XTLS/Xray-core)，自动跟进官方新版，用起来有问题请在本仓库反馈，不要去打扰官方。思路来自 [wangz-code/xray-core-min](https://github.com/wangz-code/xray-core-min)。
 
-*An unofficial, public, trimmed build of Xray-core for OpenWrt/Passwall, following upstream releases automatically. VLESS + REALITY/TLS only, in two builds: raw TCP, or XHTTP. MPL-2.0.*
+*An unofficial, public, trimmed build of Xray-core for OpenWrt/Passwall, following upstream releases automatically. Client only: VLESS + REALITY/TLS over raw TCP or XHTTP, plus the local SOCKS/HTTP/transparent inbounds. MPL-2.0.*
 
-## 下载哪个
+## 下载
 
-在 [Releases](https://github.com/bennyzhou88/xray-mini/releases) 下载。**先看节点的传输方式**，再看路由器：
+在 [Releases](https://github.com/bennyzhou88/xray-mini/releases) 下载，按路由器选一个：
 
-| 节点传输 | 64 位 ARM 路由器 | MT7621 等，如小米 4A 千兆版 |
-| --- | --- | --- |
-| RAW（TCP） | `xray-linux-arm64` | `xray-linux-mipsle-softfloat` |
-| XHTTP | `xray-xhttp-linux-arm64` | `xray-xhttp-linux-mipsle-softfloat` |
+| 文件 | 用在哪 |
+| --- | --- |
+| `xray-linux-arm64-upx` | 64 位 ARM 路由器（`uname -m` 显示 `aarch64`） |
+| `xray-linux-mipsle-softfloat-upx` | MT7621 等路由器，如小米 4A 千兆版（`uname -m` 显示 `mips`，OpenWrt 架构 `mipsel_24kc`） |
 
-文件名带 `-upx` 的是压缩版：省闪存，但运行时多占内存、启动慢一些。闪存放得下就用普通版。
-
-一个版本只认一种传输，选错了 Passwall 会启动不了，日志里写着 `transport "xhttp" is not included in this minimal build`（或 `"raw"`），换成另一个版本即可。
+文件用 [UPX](https://upx.github.io/) 压缩过：省闪存，但运行时多占内存、启动慢一些。闪存够用、想要没压缩的，在电脑上 `upx -d 文件名` 就能还原。
 
 ## 体积
 
 以 v26.11.9 为例：
 
-| 平台 | 官方全功能 | RAW 版 | RAW 版 + UPX | XHTTP 版 | XHTTP 版 + UPX |
-| --- | --- | --- | --- | --- | --- |
-| linux/arm64 | 28.7 MB | 15.9 MB | 4.0 MB | 18.6 MB | 4.6 MB |
-| linux/mipsle（softfloat） | 33.1 MB | 18.6 MB | 4.0 MB | 21.6 MB | 4.6 MB |
+| 平台 | 官方全功能 | 精简后 | 精简 + UPX |
+| --- | --- | --- | --- |
+| linux/arm64 | 28.7 MB | 13.3 MB | 3.5 MB |
+| linux/mipsle（softfloat） | 33.1 MB | 15.5 MB | 3.5 MB |
+
 ## 留了什么，删了什么
 
 Passwall 会往配置里写 DNS、路由、透明代理入口等内容，缺了 Xray 就启动不了，所以这些保留。
 
 | | 保留 | 删除 |
 | --- | --- | --- |
-| 远程协议 | VLESS | VMess、Trojan、Shadowsocks、WireGuard、Hysteria、MASQUE |
-| 传输 | RAW 版只有 raw（tcp）；XHTTP 版只有 XHTTP | gRPC、WebSocket、HTTPUpgrade、mKCP、XDRIVE、http 伪装头 |
-| 加密 | REALITY、TLS、Vision、VLESS Encryption | – |
-| 本地 | tunnel（dokodemo-door，透明代理）、SOCKS、HTTP、freedom、blackhole、loopback、dns | TUN |
+| 远程协议 | VLESS 客户端 | VLESS 服务端、VMess、Trojan、Shadowsocks、WireGuard、Hysteria、MASQUE |
+| 传输 | raw（tcp）、XHTTP（HTTP/1.1、HTTP/2） | XHTTP 的 HTTP/3（QUIC）和浏览器拨号、gRPC、WebSocket、HTTPUpgrade、mKCP、XDRIVE、http 伪装头 |
+| 加密 | REALITY、TLS、Vision、VLESS Encryption 的客户端 | 它们的服务端 |
+| 本地 | 入口：SOCKS、HTTP、tunnel（dokodemo-door，透明代理）；出口：SOCKS、HTTP、freedom、blackhole、loopback、dns | TUN |
 | 功能 | 路由分流、geosite / geoip、DNS（UDP / TCP / DoH）、FakeDNS、负载均衡和测速、TLS 分片、noise | API、统计、metrics、Lua 脚本、DNS over QUIC、geo 文件自动更新 |
 | 配置格式 | JSON | YAML、TOML |
-| 命令 | run、version、uuid、x25519、vlessenc、mlkem768、mldsa65 | api、convert、tls、wg |
+| 命令 | run、version | uuid、x25519、vlessenc、mlkem768、mldsa65（生成密钥，服务端才用）、api、convert、tls、wg |
 
 配置里用到已删的协议或传输时，Xray 会报错并拒绝启动，例如 `... is not included in this minimal build` 或 `unknown config id`。
 
-XHTTP 版里 VLESS 不能用 raw，但本地的 SOCKS、HTTP、透明代理入口和直连仍然走普通 TCP，不受影响。XHTTP 的「浏览器拨号」也去掉了。
+Passwall「服务器端」页面里的 VLESS 服务因此用不了。本地的 SOCKS、HTTP、透明代理入口不受影响。
 
 ## 编译
 
@@ -63,19 +62,15 @@ Linux / macOS：
 sh build.sh
 ```
 
-编好的文件在 `dist` 文件夹：
+编好的文件在 `dist` 文件夹，没有压缩；要压缩就再运行 `upx --best --lzma dist/文件名`。
 
-| 文件 | 用在哪 |
-| --- | --- |
-| `xray-linux-arm64`、`xray-xhttp-linux-arm64` | 64 位 ARM 路由器（`uname -m` 显示 `aarch64`） |
-| `xray-linux-mipsle-softfloat`、`xray-xhttp-linux-mipsle-softfloat` | MT7621 等路由器，如小米 4A 千兆版（`uname -m` 显示 `mips`，OpenWrt 架构 `mipsel_24kc`） |
+服务端代码还在源码里，编译时加 `-tags server` 才会带上，主要用来跑官方的测试。
 
-只想编其中一个：`go build -tags xhttp ./main` 是 XHTTP 版，不加 `-tags` 是 RAW 版。
 国内下载依赖慢，可以先设置镜像：`go env -w GOPROXY=https://goproxy.cn,direct`
 
 ## 装进 Passwall
 
-适用于支持 Xray 26.9.9 或更新的 Passwall。下面假设路由器地址是 `192.168.1.1`，以 ARM64 的 RAW 版为例，其他的换成[上面表格](#下载哪个)里对应的文件名。
+适用于支持 Xray 26.9.9 或更新的 Passwall。下面假设路由器地址是 `192.168.1.1`，以 ARM64 为例；小米 4A 千兆版这类把文件名换成 `xray-linux-mipsle-softfloat-upx`。
 
 1. 登录路由器，确认架构和剩余空间（看 `/overlay` 那行的 Available）：
 
@@ -86,7 +81,7 @@ sh build.sh
 2. 在电脑上把文件传到路由器的内存盘：
 
    ```sh
-   scp -O xray-linux-arm64 root@192.168.1.1:/tmp/xray-mini
+   scp -O xray-linux-arm64-upx root@192.168.1.1:/tmp/xray-mini
    ```
 
 3. 在路由器上先试运行，看得到版本号再继续：
@@ -110,20 +105,17 @@ sh build.sh
 
    `/tmp` 重启就清空，备份最好再拷一份到电脑上。
 
-5. 在 Passwall 里确认节点：类型 **Xray**，协议 **VLESS**，传输和你装的版本一致（**RAW (TCP)** 或 **XHTTP**），开启 **TLS** 和 **REALITY**，其余按服务器填。RAW 节点的 flow 一般是 **xtls-rprx-vision**，XHTTP 节点一般留空。
+5. 在 Passwall 里确认节点：类型 **Xray**，协议 **VLESS**，传输 **RAW (TCP)** 或 **XHTTP**，开启 **TLS** 和 **REALITY**，其余按服务器填。RAW 节点的 flow 一般是 **xtls-rprx-vision**，XHTTP 节点一般留空。
 
 注意：
 
 - **不要在 Passwall 的「组件更新」里更新 Xray**，那会下载官方全功能版，把这个覆盖掉。
-- 订阅里的 VMess、Trojan、Hysteria 等节点，以及 VLESS + WS / gRPC 节点都用不了。RAW 和 XHTTP 节点也不能混在一起用（比如放进同一个负载均衡）。
+- 订阅里的 VMess、Trojan、Hysteria 等节点，VLESS + WS / gRPC 节点，以及 XHTTP 里 alpn 只填了 `h3` 的节点都用不了。
 - 换回原版：把备份拷回 `/usr/bin/xray`，再重启 Passwall。
 
 ### 闪存很小的路由器
 
-小米 4A 千兆版只有 16 MB 闪存，替换前一定先看剩余空间。放不下时有两种办法：
-
-- 用 [Releases](https://github.com/bennyzhou88/xray-mini/releases) 里带 `-upx` 的压缩版，4～5 MB，安装步骤相同，换个文件名即可。自己编译的可以用 [UPX](https://upx.github.io/) 压：`upx --best --lzma dist/xray-linux-mipsle-softfloat`。
-- 把程序放进 `/tmp`（内存），在 Passwall 的「组件更新」页把 Xray 的程序路径改成 `/tmp/xray`，再写一个开机脚本从 U 盘或局域网取文件。每次重启都要重新取。
+小米 4A 千兆版只有 16 MB 闪存，替换前一定先看剩余空间。还是放不下的话，可以把程序放进 `/tmp`（内存），在 Passwall 的「组件更新」页把 Xray 的程序路径改成 `/tmp/xray`，再写一个开机脚本从 U 盘或局域网取文件。每次重启都要重新取。
 
 ## 自动跟进官方新版
 
@@ -144,14 +136,14 @@ sh build.sh
 
 ## 测试情况
 
-每次发布前，两个版本都自动做这些检查：
+每次发布前自动做这些检查：
 
 - 官方自带的相关测试，包括 VLESS + REALITY 端到端测试。
-- 用编好的程序同时当服务器和客户端，真的上网走一遍：REALITY（RAW 版带 Vision）、SOCKS / HTTP 入口、DNS、DoH、FakeDNS、负载均衡、分流规则、TLS 分片。客户端配置按 Passwall 的写法编写。
+- 用**官方原版 Xray 当服务器**、精简版当客户端，真的上网走一遍，RAW（带 Vision）和 XHTTP 各一遍。客户端配置按 Passwall 的写法编写，包括 SOCKS（TCP、UDP、带密码、再转一道 SOCKS）、HTTP 入口、DNS、DoH、FakeDNS、负载均衡、分流规则、TLS 分片。
 - 在 Linux 上用 iptables 测透明代理（TCP，REDIRECT 方式）。
-- 用模拟器按 ARM64 和 MIPS 24Kc（小米 4A 千兆版这类 CPU）运行要发布的文件：普通版把上面的联网测试再走一遍，UPX 版确认能启动，并且解压后与普通版完全一致。
+- 用模拟器按 ARM64 和 MIPS 24Kc（小米 4A 千兆版这类 CPU）运行：没压缩的文件把上面的联网测试再走一遍，发布的压缩文件确认能启动，并且解压后与没压缩的完全一致。
 
-**真实路由器上的测试还很少**：只确认过 RAW 版能在一台 mipsle 路由器上启动并读取 Passwall 的配置，还没有完整上网的记录。UDP 的透明代理（TPROXY）也没有实测。
+**真实路由器上的测试还很少**：只确认过早先的版本能在一台 mipsle 路由器上启动并读取 Passwall 的配置，还没有完整上网的记录。UDP 的透明代理（TPROXY）也没有实测。
 
 `go test ./...` 里有几项需要 `resources/geosite.dat`、`resources/geoip.dat` 或访问外网，没有这些条件时会失败，官方原版也一样。
 

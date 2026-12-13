@@ -16,34 +16,12 @@ func (p TransportProtocol) Build() (string, error) {
 	case "raw", "tcp":
 		return "tcp", nil
 	case "xhttp", "splithttp":
-		if withXHTTP {
-			return "splithttp", nil
-		}
-		return "", notIncluded(string(p))
+		return "splithttp", nil
 	case "kcp", "mkcp", "grpc", "ws", "websocket", "httpupgrade", "h2", "h3", "http", "quic", "hysteria", "masque", "xdrive":
-		return "", notIncluded(string(p))
+		return "", errors.New(`transport "`, p, `" is not included in this minimal build, only "raw" (tcp) and "xhttp" are`)
 	default:
 		return "", errors.New("Config: unknown transport protocol: ", p)
 	}
-}
-
-func notIncluded(method string) error {
-	return errors.New(`transport "`, method, `" is not included in this minimal build, only "`, vlessMethod, `" is`)
-}
-
-// checkVlessTransport keeps VLESS to the one transport this build is made for.
-// Local inbounds and direct connections always use raw.
-func checkVlessTransport(protocol string, stream *internet.StreamConfig) error {
-	if !strings.EqualFold(protocol, "vless") {
-		return nil
-	}
-	if name := stream.GetEffectiveProtocol(); name != vlessProtocol {
-		if name == "tcp" {
-			name = "raw"
-		}
-		return notIncluded(name)
-	}
-	return nil
 }
 
 type StreamConfig struct {
@@ -93,6 +71,9 @@ func (c *StreamConfig) Build() (*internet.StreamConfig, error) {
 		if err != nil {
 			return nil, errors.New("Failed to build TLS config.").Base(err)
 		}
+		if alpn := tlsSettings.ALPN; config.ProtocolName == "splithttp" && alpn != nil && len(*alpn) == 1 && (*alpn)[0] == "h3" {
+			return nil, errors.New(`XHTTP over HTTP/3 (alpn "h3", QUIC) is not included in this minimal build`)
+		}
 		tm := serial.ToTypedMessage(ts)
 		config.SecuritySettings = append(config.SecuritySettings, tm)
 		config.SecurityType = tm.Type
@@ -129,7 +110,7 @@ func (c *StreamConfig) Build() (*internet.StreamConfig, error) {
 	if c.XHTTPSettings != nil {
 		c.SplitHTTPSettings = c.XHTTPSettings
 	}
-	if withXHTTP && c.SplitHTTPSettings != nil {
+	if c.SplitHTTPSettings != nil {
 		hs, err := c.SplitHTTPSettings.Build()
 		if err != nil {
 			return nil, errors.New("Failed to build XHTTP config.").Base(err)

@@ -1,8 +1,4 @@
-//go:build xhttp
-
 package conf
-
-// The XHTTP build (-tags xhttp): VLESS over XHTTP instead of raw.
 
 import (
 	"encoding/json"
@@ -12,12 +8,6 @@ import (
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/transport/internet/splithttp"
 	"google.golang.org/protobuf/proto"
-)
-
-const (
-	withXHTTP     = true
-	vlessProtocol = "splithttp"
-	vlessMethod   = "xhttp"
 )
 
 type SplitHTTPConfig struct {

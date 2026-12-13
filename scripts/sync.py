@@ -17,7 +17,7 @@ REPO = 'bennyzhou88/xray-mini'
 MODULE = 'github.com/xtls/xray-core/'
 # Always ours, whatever upstream does to them.
 OURS = ['README.md', '.gitignore', 'main/distro/all/all.go', 'transport/internet/browser_dialer/dialer.go',
-        'transport/internet/splithttp/browser_client.go']
+        'transport/internet/splithttp/browser_client.go', 'main/commands/base/help.go']
 # Always upstream's on conflict; `go mod tidy` trims them afterwards.
 THEIRS = ['go.mod', 'go.sum']
 # The only proxy packages this build may contain.
@@ -115,10 +115,9 @@ def tidy():
         go('mod', 'edit', '-droptool', t['Path'])
     go('mod', 'tidy')
     extra = set()
-    for variant in ('raw', 'xhttp'):
-        for p in go('list', '-deps', '-tags', variant, './main').split():
-            if p.startswith(MODULE + 'proxy/'):
-                extra.add(p[len(MODULE + 'proxy/'):].split('/')[0])
+    for p in go('list', '-deps', './main').split():
+        if p.startswith(MODULE + 'proxy/'):
+            extra.add(p[len(MODULE + 'proxy/'):].split('/')[0])
     if extra - PROXIES:
         sys.exit('new protocols slipped into the build: ' + ', '.join(sorted(extra - PROXIES)))
     git('add', '-A')
@@ -129,26 +128,16 @@ def notes(tag, release):
         return '[`%s`](https://github.com/%s/releases/download/%s/%s)，%.1f MB' % (
             n, REPO, release, n, os.path.getsize(os.path.join(ROOT, 'dist', n)) / 1048576)
 
-    def table(prefix):
-        a, m = prefix + '-linux-arm64', prefix + '-linux-mipsle-softfloat'
-        return f"""| 路由器 | 普通版 | UPX 压缩版 |
-| --- | --- | --- |
-| 64 位 ARM（`uname -m` 显示 `aarch64`） | {cell(a)} | {cell(a + '-upx')} |
-| MT7621 等，如小米 4A 千兆版（`mipsel_24kc`） | {cell(m)} | {cell(m + '-upx')} |"""
+    print(f'''基于官方 [Xray-core {tag}]({UPSTREAM}/releases/tag/{tag}) 的非官方精简版，给 OpenWrt + Passwall 当客户端用。由 GitHub Actions 自动测试、编译，用 UPX 压缩。
 
-    print(f'''基于官方 [Xray-core {tag}]({UPSTREAM}/releases/tag/{tag}) 的非官方精简版，只留 VLESS + REALITY，以及 Passwall 需要的本地功能。由 GitHub Actions 自动测试、编译。
+| 路由器 | 下载 |
+| --- | --- |
+| 64 位 ARM（`uname -m` 显示 `aarch64`） | {cell('xray-linux-arm64-upx')} |
+| MT7621 等，如小米 4A 千兆版（`mipsel_24kc`） | {cell('xray-linux-mipsle-softfloat-upx')} |
 
-**先看节点的传输方式，再选文件。** 选错了 Passwall 会启动不了，日志里写着 `transport "..." is not included in this minimal build`。
-
-### 节点传输是 RAW（TCP）
-
-{table('xray')}
-
-### 节点传输是 XHTTP
-
-{table('xray-xhttp')}
-
-压缩版省闪存，但运行时多占内存、启动慢一些。闪存放得下就用普通版。
+- 能用的节点：**VLESS + REALITY（或 TLS）**，传输是 **RAW（TCP）** 或 **XHTTP**，两种可以混用。
+- 保留本地的 SOCKS、HTTP、透明代理入口和 DNS、分流、负载均衡。
+- 没有服务端功能，没有 QUIC（XHTTP 的 HTTP/3 节点用不了）。
 
 安装步骤见 [README](https://github.com/{REPO}#装进-passwall)。`SHA256SUMS.txt` 可用来核对下载的文件是否完整。
 
